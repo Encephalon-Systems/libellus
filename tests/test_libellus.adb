@@ -272,6 +272,8 @@ procedure Test_Libellus is
               "safety: inline HTML is written as text");
       Expect (Safely ("![<img src=x>](/p.png)" & ASCII.LF) = "<p><img src=""/p.png"" alt=""&lt;img src=x&gt;"" /></p>"
               & ASCII.LF, "safety: HTML in an image's description stays text");
+      Expect (Safely ("9999999999. x" & ASCII.LF) = "<p>9999999999. x</p>" & ASCII.LF,
+              "safety: a ten-digit list number is text, not an overflow");
    end Test_Safety;
 
 begin

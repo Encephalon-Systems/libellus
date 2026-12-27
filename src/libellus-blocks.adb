@@ -42,12 +42,48 @@ package body Libellus.Blocks with SPARK_Mode is
 
       function Room return Boolean is (D.Count < D.Max_Nodes);
 
-      procedure Find_Next_Nonspace is
+      --  What the parse keeps true (for the proof). Links only point
+      --  forward: a node's children and next sibling come after it in the
+      --  array and its parent before it, so every walk along them ends.
+      function Linked_Node (K : Node_Id) return Boolean is
+        (D.Nodes (K).Parent < K
+         and then (K = 1 or else D.Nodes (K).Parent >= 1)
+         and then (D.Nodes (K).First_Child = No_Node or else D.Nodes (K).First_Child in K + 1 .. D.Count)
+         and then (D.Nodes (K).Last_Child = No_Node or else D.Nodes (K).Last_Child in K + 1 .. D.Count)
+         and then (D.Nodes (K).Next = No_Node or else D.Nodes (K).Next in K + 1 .. D.Count)
+         and then D.Nodes (K).First_Line >= 1 and then D.Nodes (K).First_Line <= D.Used + 1
+         and then D.Nodes (K).Last_Line <= D.Used)
+      with Ghost,
+           Pre => D.Max_Nodes < Node_Id'Last and then D.Max_Lines < Line_Id'Last
+                  and then D.Count <= D.Max_Nodes and then D.Used <= D.Max_Lines and then K in 1 .. D.Count;
+
+      function Sound return Boolean is
+        (Source'Length <= Max_Source and then Source'Last <= Positive'Last - Max_Source
+         and then D.Max_Nodes < Node_Id'Last and then D.Max_Lines < Line_Id'Last
+         and then D.Count in 1 .. D.Max_Nodes and then D.Used <= D.Max_Lines
+         and then Line_First >= Source'First and then Line_Last <= Source'Last and then Line_Last >= Line_First - 1
+         and then Offset >= Source'First and then Offset <= Source'Last + 2
+         and then Next_Nonspace >= Source'First and then Next_Nonspace <= Source'Last + 2
+         and then (if Partial_Tab then Offset <= Line_Last)
+         and then Tip <= D.Count and then Old_Tip <= D.Count and then Last_Matched <= D.Count
+         and then (for all K in 1 .. D.Used =>
+                     D.Lines (K).First >= Source'First and then D.Lines (K).Last <= Source'Last)
+         and then (for all K in 1 .. D.Count => Linked_Node (K)))
+      with Ghost;
+
+      --  Whether the tip is a block of that kind (there is always a tip while
+      --  lines are read; when there is none, it is of no kind).
+      function Tip_Is (K : Block_Kind) return Boolean
+      is (Tip in 1 .. D.Count and then D.Count <= D.Max_Nodes and then D.Nodes (Tip).Kind = K);
+
+      procedure Find_Next_Nonspace
+      with Pre => Sound, Post => Sound and then Next_Column >= Column and then Next_Nonspace >= Offset
+      is
          I    : Positive := Offset;
          Cols : Natural := Column;
       begin
          while I <= Line_Last and then I in Source'Range and then Is_Space_Or_Tab (Source (I)) loop
-            pragma Loop_Invariant (I >= Offset and then Cols >= Column);
+            pragma Loop_Invariant (I >= Offset and then I <= Line_Last and then Cols >= Column);
             pragma Loop_Variant (Increases => I);
             exit when Cols > Natural'Last - 8 or else I = Positive'Last;
             if Source (I) = ' ' then
@@ -64,7 +100,9 @@ package body Libellus.Blocks with SPARK_Mode is
          Indented := Indent >= Code_Indent;
       end Find_Next_Nonspace;
 
-      procedure Advance_Next_Nonspace is
+      procedure Advance_Next_Nonspace
+      with Pre => Sound, Post => Sound
+      is
       begin
          Offset := Next_Nonspace;
          Column := Next_Column;
@@ -73,10 +111,14 @@ package body Libellus.Blocks with SPARK_Mode is
 
       --  Forward Count characters or (Columns) columns; a tab may be used
       --  only in part.
-      procedure Advance_Offset (Count : Natural; Columns : Boolean) is
+      procedure Advance_Offset (Count : Natural; Columns : Boolean)
+      with Pre  => Sound,
+           Post => Sound and then Column >= Column'Old and then Offset >= Offset'Old
+      is
          N : Natural := Count;
       begin
          while N > 0 and then Offset <= Line_Last and then Offset in Source'Range loop
+            pragma Loop_Invariant (Sound and then Column >= Column'Loop_Entry and then Offset >= Offset'Loop_Entry);
             pragma Loop_Variant (Decreases => N);
             exit when Column > Natural'Last - 8 or else Offset = Positive'Last;
             if Source (Offset) = ASCII.HT then
@@ -111,14 +153,25 @@ package body Libellus.Blocks with SPARK_Mode is
       end Advance_Offset;
 
       --  Close Block on line Last_Line_No, and make its parent the tip.
-      procedure Finalize (Block : Node_Id; End_Line : Natural);
+      procedure Finalize (Block : Node_Id; End_Line : Natural)
+      with Pre  => Sound and then Block in 1 .. D.Count,
+           Post => Sound and then Tip < Block and then D.Count = D.Count'Old and then D.Used = D.Used'Old;
 
       --  A new last child of the tip, closing blocks until one can hold it.
-      procedure Add_Child (Kind : Block_Kind; Child : out Node_Id) is
+      procedure Add_Child (Kind : Block_Kind; Child : out Node_Id)
+      with Pre  => Sound and then Line_No >= 1,
+           Post => Sound and then D.Count >= D.Count'Old and then D.Used = D.Used'Old
+                   and then (if Stopped'Old then Stopped)
+                   and then (if not Stopped
+                             then D.Count = D.Count'Old + 1 and then Child = D.Count and then Tip = Child)
+      is
       begin
          Child := No_Node;
          while Tip /= No_Node and then Tip in D.Nodes'Range and then not Can_Contain (D.Nodes (Tip).Kind, Kind)
          loop
+            pragma Loop_Invariant (Sound and then D.Count = D.Count'Loop_Entry and then D.Used = D.Used'Loop_Entry
+                                   and then Stopped = Stopped'Loop_Entry);
+            pragma Loop_Variant (Decreases => Tip);
             Finalize (Tip, Line_No - 1);
          end loop;
          if Tip = No_Node or else not Room then
@@ -138,10 +191,15 @@ package body Libellus.Blocks with SPARK_Mode is
          Tip := Child;
       end Add_Child;
 
-      procedure Close_Unmatched is
+      procedure Close_Unmatched
+      with Pre  => Sound and then Line_No >= 1,
+           Post => Sound and then D.Count = D.Count'Old and then D.Used = D.Used'Old and then Stopped = Stopped'Old
+      is
       begin
          if not All_Closed then
             while Old_Tip /= Last_Matched and then Old_Tip /= No_Node loop
+               pragma Loop_Invariant (Sound and then D.Count = D.Count'Loop_Entry and then D.Used = D.Used'Loop_Entry);
+               pragma Loop_Variant (Decreases => Old_Tip);
                declare
                   Parent : constant Node_Id := D.Nodes (Old_Tip).Parent;
                begin
@@ -154,9 +212,15 @@ package body Libellus.Blocks with SPARK_Mode is
       end Close_Unmatched;
 
       --  The rest of the line, from Offset, as a content line of the tip.
-      procedure Add_Line is
+      procedure Add_Line
+      with Pre  => Sound,
+           Post => Sound and then D.Count = D.Count'Old and then (if Stopped'Old then Stopped)
+      is
          Spaces : Natural := 0;
       begin
+         if Tip = No_Node then
+            return;   --  never: while lines are read the document is open
+         end if;
          if Partial_Tab then
             Offset := Offset + 1;
             Spaces := 4 - Column mod 4;
@@ -180,7 +244,9 @@ package body Libellus.Blocks with SPARK_Mode is
 
       --  The block, or (through lists and items) its last descendant, took
       --  a blank line last.
-      function Ends_With_Blank_Line (Block : Node_Id) return Boolean is
+      function Ends_With_Blank_Line (Block : Node_Id) return Boolean
+      with Pre => Sound
+      is
          Cur : Node_Id := Block;
       begin
          for Step in 1 .. D.Count loop
@@ -214,6 +280,8 @@ package body Libellus.Blocks with SPARK_Mode is
                else
                   --  Indented: no trailing blank lines.
                   while N.Last_Line >= N.First_Line and then Blank_Line (D.Lines (N.Last_Line)) loop
+                     pragma Loop_Invariant (Sound);
+                     pragma Loop_Variant (Decreases => N.Last_Line);
                      N.Last_Line := N.Last_Line - 1;
                   end loop;
                end if;
@@ -223,6 +291,8 @@ package body Libellus.Blocks with SPARK_Mode is
                begin
                   Items :
                   while It /= No_Node loop
+                     pragma Loop_Invariant (Sound and then It in 1 .. D.Count);
+                     pragma Loop_Variant (Increases => It);
                      if D.Nodes (It).Last_Line_Blank and then D.Nodes (It).Next /= No_Node then
                         N.Tight := False;
                         exit Items;
@@ -231,6 +301,8 @@ package body Libellus.Blocks with SPARK_Mode is
                         Sub : Node_Id := D.Nodes (It).First_Child;
                      begin
                         while Sub /= No_Node loop
+                           pragma Loop_Invariant (Sound and then It in 1 .. D.Count and then Sub in 1 .. D.Count);
+                           pragma Loop_Variant (Increases => Sub);
                            if (D.Nodes (It).Next /= No_Node or else D.Nodes (Sub).Next /= No_Node)
                              and then Ends_With_Blank_Line (Sub)
                            then
@@ -260,17 +332,22 @@ package body Libellus.Blocks with SPARK_Mode is
          if Indent > 3 or else Peek (I) /= C.Fence_Char then
             return 0;
          end if;
-         while Peek (I) = C.Fence_Char and then I < Positive'Last loop
+         while Peek (I) = C.Fence_Char and then I < Positive'Last and then N < Natural'Last loop
+            pragma Loop_Variant (Increases => I);
             N := N + 1;
             I := I + 1;
          end loop;
          while Is_Space_Or_Tab (Peek (I)) and then I < Positive'Last loop
+            pragma Loop_Variant (Increases => I);
             I := I + 1;
          end loop;
          return (if Peek (I) = ASCII.NUL and then N >= 3 then N else 0);
       end Closing_Fence_Length;
 
-      procedure Continue (Block : Node_Id; Result : out Continuation) is
+      procedure Continue (Block : Node_Id; Result : out Continuation)
+      with Pre  => Sound and then Block in 1 .. D.Count,
+           Post => Sound and then D.Count = D.Count'Old and then D.Used = D.Used'Old
+      is
          C : constant Node := D.Nodes (Block);
       begin
          Result := Matched;
@@ -294,7 +371,7 @@ package body Libellus.Blocks with SPARK_Mode is
                   else
                      Advance_Next_Nonspace;
                   end if;
-               elsif Indent >= C.Marker_Offset + C.Padding then
+               elsif C.Padding <= Indent and then C.Marker_Offset <= Indent - C.Padding then
                   Advance_Offset (C.Marker_Offset + C.Padding, True);
                else
                   Result := Failed;
@@ -314,6 +391,7 @@ package body Libellus.Blocks with SPARK_Mode is
                            K : Natural := C.Fence_Offset;
                         begin
                            while K > 0 and then Is_Space_Or_Tab (Peek (Offset)) loop
+                              pragma Loop_Invariant (Sound);
                               pragma Loop_Variant (Decreases => K);
                               Advance_Offset (1, True);
                               K := K - 1;
@@ -343,7 +421,11 @@ package body Libellus.Blocks with SPARK_Mode is
 
       type Start is (None, Opened_Container, Opened_Leaf);
 
-      procedure Block_Quote_Start (Result : out Start) is
+      procedure Block_Quote_Start (Result : out Start)
+      with Pre  => Sound and then Line_No >= 1,
+           Post => Sound and then D.Count >= D.Count'Old and then (if Stopped'Old then Stopped)
+                   and then (if Result = Opened_Container and then not Stopped then D.Count > D.Count'Old)
+      is
          Child : Node_Id;
       begin
          Result := None;
@@ -359,7 +441,11 @@ package body Libellus.Blocks with SPARK_Mode is
          end if;
       end Block_Quote_Start;
 
-      procedure ATX_Heading_Start (Result : out Start) is
+      procedure ATX_Heading_Start (Result : out Start)
+      with Pre  => Sound and then Line_No >= 1,
+           Post => Sound and then D.Count >= D.Count'Old and then (if Stopped'Old then Stopped)
+                   and then (if Result = Opened_Container and then not Stopped then D.Count > D.Count'Old)
+      is
          I     : Positive := Next_Nonspace;
          Level : Natural := 0;
          Child : Node_Id;
@@ -369,6 +455,7 @@ package body Libellus.Blocks with SPARK_Mode is
             return;
          end if;
          while Peek (I) = '#' and then Level < 7 and then I < Positive'Last loop
+            pragma Loop_Variant (Increases => I);
             Level := Level + 1;
             I := I + 1;
          end loop;
@@ -390,15 +477,21 @@ package body Libellus.Blocks with SPARK_Mode is
             Last  : Natural := Line_Last;
          begin
             while First <= Last and then Is_Space_Or_Tab (Source (First)) loop
+               pragma Loop_Invariant (First >= Offset and then Last = Line_Last);
+               pragma Loop_Variant (Increases => First);
                First := First + 1;
             end loop;
             while Last >= First and then Is_Space_Or_Tab (Source (Last)) loop
+               pragma Loop_Invariant (First >= Offset and then Last <= Line_Last);
+               pragma Loop_Variant (Decreases => Last);
                Last := Last - 1;
             end loop;
             declare
                H : Natural := Last;
             begin
                while H >= First and then Source (H) = '#' loop
+                  pragma Loop_Invariant (H <= Last);
+                  pragma Loop_Variant (Decreases => H);
                   H := H - 1;
                end loop;
                if H < First then
@@ -406,6 +499,8 @@ package body Libellus.Blocks with SPARK_Mode is
                elsif H < Last and then Is_Space_Or_Tab (Source (H)) then
                   Last := H;
                   while Last >= First and then Is_Space_Or_Tab (Source (Last)) loop
+                     pragma Loop_Invariant (First >= Offset and then Last <= Line_Last);
+                     pragma Loop_Variant (Decreases => Last);
                      Last := Last - 1;
                   end loop;
                end if;
@@ -424,7 +519,11 @@ package body Libellus.Blocks with SPARK_Mode is
          Result := Opened_Leaf;
       end ATX_Heading_Start;
 
-      procedure Fenced_Code_Start (Result : out Start) is
+      procedure Fenced_Code_Start (Result : out Start)
+      with Pre  => Sound and then Line_No >= 1,
+           Post => Sound and then D.Count >= D.Count'Old and then (if Stopped'Old then Stopped)
+                   and then (if Result = Opened_Container and then not Stopped then D.Count > D.Count'Old)
+      is
          I     : Positive := Next_Nonspace;
          Ch    : constant Character := Peek (Next_Nonspace);
          Count : Natural := 0;
@@ -434,7 +533,8 @@ package body Libellus.Blocks with SPARK_Mode is
          if Indented or else Ch not in '`' | '~' then
             return;
          end if;
-         while Peek (I) = Ch and then I < Positive'Last loop
+         while Peek (I) = Ch and then I < Positive'Last and then Count < Natural'Last loop
+            pragma Loop_Variant (Increases => I);
             Count := Count + 1;
             I := I + 1;
          end loop;
@@ -462,7 +562,11 @@ package body Libellus.Blocks with SPARK_Mode is
          Result := Opened_Leaf;
       end Fenced_Code_Start;
 
-      procedure HTML_Block_Start (Container_Kind : Block_Kind; Result : out Start) is
+      procedure HTML_Block_Start (Container_Kind : Block_Kind; Result : out Start)
+      with Pre  => Sound and then Line_No >= 1,
+           Post => Sound and then D.Count >= D.Count'Old and then (if Stopped'Old then Stopped)
+                   and then (if Result = Opened_Container and then not Stopped then D.Count > D.Count'Old)
+      is
          Kind  : Natural;
          Child : Node_Id;
       begin
@@ -473,7 +577,7 @@ package body Libellus.Blocks with SPARK_Mode is
          Kind := Tags.Block_Start
            (Source, Next_Nonspace, Line_Last,
             Can_Seven => Container_Kind /= Paragraph
-              and then not (not All_Closed and then not Blank and then D.Nodes (Tip).Kind = Paragraph));
+              and then not (not All_Closed and then not Blank and then Tip_Is (Paragraph)));
          if Kind = 0 then
             return;
          end if;
@@ -488,56 +592,52 @@ package body Libellus.Blocks with SPARK_Mode is
       end HTML_Block_Start;
 
       --  Whether a paragraph's lines are all link reference definitions.
-      function Only_Definitions (N : Node) return Boolean is
-         Size : Natural := 0;
-      begin
-         --  The usual case, quickly: a definition starts with '['.
-         if N.First_Line not in D.Lines'Range then
-            return False;
-         end if;
-         declare
-            F : Positive := D.Lines (N.First_Line).First;
-         begin
-            while F <= D.Lines (N.First_Line).Last and then Is_Space_Or_Tab (Source (F)) loop
-               F := F + 1;
-            end loop;
-            if F > D.Lines (N.First_Line).Last or else Source (F) /= '[' then
-               return False;
-            end if;
-         end;
-         for K in N.First_Line .. N.Last_Line loop
-            Size := Size + (D.Lines (K).Last - D.Lines (K).First + 1) + 1;
-         end loop;
-         declare
-            Text : String (1 .. Size + 1) := [others => ' '];
+      function Only_Definitions (N : Node) return Boolean
+      with Pre => Sound and then N.First_Line >= 1 and then N.Last_Line <= D.Used
+      is
+
+         --  The lines as the inline parser sees them, in a buffer of Room
+         --  characters: their text lies within one span of the source.
+         function Read_All (Room : Natural) return Boolean
+         with Pre => Sound and then N.First_Line >= 1 and then N.Last_Line <= D.Used and then Room <= Max_Source;
+
+         function Read_All (Room : Natural) return Boolean is
+            Text : String (1 .. Room + 1) := [others => ' '];
             Used : Natural := 0;
             I    : Positive := 1;
             Def  : Link_Syntax.Definition;
             Ok   : Boolean;
          begin
-            --  The lines as the inline parser sees them: without the spaces
-            --  and tabs that begin each, joined by line feeds.
+            --  Without the spaces and tabs that begin each, joined by line feeds.
             for K in N.First_Line .. N.Last_Line loop
                declare
                   F : Positive := D.Lines (K).First;
                begin
                   while F <= D.Lines (K).Last and then Is_Space_Or_Tab (Source (F)) loop
+                     pragma Loop_Invariant (F >= D.Lines (K).First);
+                     pragma Loop_Variant (Increases => F);
                      F := F + 1;
                   end loop;
-                  if K > N.First_Line then
+                  if K > N.First_Line and then Used < Text'Last then
                      Used := Used + 1;
                      Text (Used) := ASCII.LF;
                   end if;
                   for J in F .. D.Lines (K).Last loop
+                     pragma Loop_Invariant (Used < Text'Last);
+                     exit when Used >= Text'Last;
                      Used := Used + 1;
                      Text (Used) := Source (J);
                   end loop;
                end;
+               pragma Loop_Invariant (Used <= Text'Last);
             end loop;
             while Used > 0 and then Is_Space_Or_Tab (Text (Used)) loop
+               pragma Loop_Variant (Decreases => Used);
                Used := Used - 1;
             end loop;
             while I <= Used loop
+               pragma Loop_Invariant (Used <= Text'Last);
+               pragma Loop_Variant (Increases => I);
                Link_Syntax.Read_Definition (Text, I, Used, Def, Ok);
                if not Ok then
                   return False;
@@ -545,10 +645,36 @@ package body Libellus.Blocks with SPARK_Mode is
                I := Def.Next;
             end loop;
             return Used > 0;
+         end Read_All;
+
+      begin
+         --  The usual case, quickly: a definition starts with '['.
+         if N.First_Line not in D.Lines'Range or else N.First_Line > N.Last_Line then
+            return False;
+         end if;
+         declare
+            F : Positive := D.Lines (N.First_Line).First;
+         begin
+            while F <= D.Lines (N.First_Line).Last and then Is_Space_Or_Tab (Source (F)) loop
+               pragma Loop_Invariant (F >= D.Lines (N.First_Line).First);
+               pragma Loop_Variant (Increases => F);
+               F := F + 1;
+            end loop;
+            if F > D.Lines (N.First_Line).Last or else Source (F) /= '[' then
+               return False;
+            end if;
          end;
+         if N.Last_Line not in D.Lines'Range or else D.Lines (N.Last_Line).Last < D.Lines (N.First_Line).First then
+            return False;
+         end if;
+         return Read_All (D.Lines (N.Last_Line).Last - D.Lines (N.First_Line).First + 1);
       end Only_Definitions;
 
-      procedure Setext_Heading_Start (Container : Node_Id; Result : out Start) is
+      procedure Setext_Heading_Start (Container : Node_Id; Result : out Start)
+      with Pre  => Sound and then Line_No >= 1 and then Container in 1 .. D.Count,
+           Post => Sound and then D.Count >= D.Count'Old and then (if Stopped'Old then Stopped)
+                   and then (if Result = Opened_Container and then not Stopped then D.Count > D.Count'Old)
+      is
          I  : Positive := Next_Nonspace;
          Ch : constant Character := Peek (Next_Nonspace);
       begin
@@ -557,9 +683,11 @@ package body Libellus.Blocks with SPARK_Mode is
             return;
          end if;
          while Peek (I) = Ch and then I < Positive'Last loop
+            pragma Loop_Variant (Increases => I);
             I := I + 1;
          end loop;
          while Is_Space_Or_Tab (Peek (I)) and then I < Positive'Last loop
+            pragma Loop_Variant (Increases => I);
             I := I + 1;
          end loop;
          if Peek (I) /= ASCII.NUL then
@@ -588,7 +716,7 @@ package body Libellus.Blocks with SPARK_Mode is
          for I in Next_Nonspace .. Line_Last loop
             if I in Source'Range then
                if Source (I) = Ch then
-                  Count := Count + 1;
+                  Count := Count + (if Count < 3 then 1 else 0);   --  three are enough
                elsif not Is_Space_Or_Tab (Source (I)) then
                   return False;
                end if;
@@ -597,7 +725,11 @@ package body Libellus.Blocks with SPARK_Mode is
          return Count >= 3;
       end Is_Thematic_Break;
 
-      procedure Thematic_Break_Start (Result : out Start) is
+      procedure Thematic_Break_Start (Result : out Start)
+      with Pre  => Sound and then Line_No >= 1,
+           Post => Sound and then D.Count >= D.Count'Old and then (if Stopped'Old then Stopped)
+                   and then (if Result = Opened_Container and then not Stopped then D.Count > D.Count'Old)
+      is
          Child : Node_Id;
       begin
          Result := None;
@@ -609,7 +741,11 @@ package body Libellus.Blocks with SPARK_Mode is
          end if;
       end Thematic_Break_Start;
 
-      procedure List_Item_Start (Container : Node_Id; Result : out Start) is
+      procedure List_Item_Start (Container : Node_Id; Result : out Start)
+      with Pre  => Sound and then Line_No >= 1 and then Container in 1 .. D.Count,
+           Post => Sound and then D.Count >= D.Count'Old and then (if Stopped'Old then Stopped)
+                   and then (if Result = Opened_Container and then not Stopped then D.Count > D.Count'Old)
+      is
          I         : Positive := Next_Nonspace;
          Ch        : constant Character := Peek (Next_Nonspace);
          Ordered   : Boolean := False;
@@ -636,7 +772,12 @@ package body Libellus.Blocks with SPARK_Mode is
                Digit_Count : Natural := 0;
             begin
                while Is_ASCII_Digit (Peek (I)) and then Digit_Count < 10 and then I < Positive'Last loop
-                  Number := Number * 10 + (Character'Pos (Peek (I)) - Character'Pos ('0'));
+                  pragma Loop_Invariant (Number < 10 ** Natural'Min (Digit_Count, 9));
+                  pragma Loop_Variant (Increases => I);
+                  --  A tenth digit makes no marker: it is not counted in.
+                  if Digit_Count < 9 then
+                     Number := Number * 10 + (Character'Pos (Peek (I)) - Character'Pos ('0'));
+                  end if;
                   Digit_Count := Digit_Count + 1;
                   I := I + 1;
                end loop;
@@ -661,6 +802,7 @@ package body Libellus.Blocks with SPARK_Mode is
                J : Positive := I;
             begin
                while Is_Space_Or_Tab (Peek (J)) and then J < Positive'Last loop
+                  pragma Loop_Variant (Increases => J);
                   J := J + 1;
                end loop;
                if Peek (J) = ASCII.NUL then
@@ -675,7 +817,10 @@ package body Libellus.Blocks with SPARK_Mode is
             Start_Offset : constant Positive := Offset;
             Start_Tab    : constant Boolean := Partial_Tab;
          begin
-            loop
+            --  Each step forwards at least a column while there is space to
+            --  take, so five steps always reach five columns.
+            for Step in 1 .. 5 loop
+               pragma Loop_Invariant (Sound and then Column >= Start_Column and then D.Count = D.Count'Loop_Entry);
                Advance_Offset (1, True);
                exit when not (Column - Start_Column < 5 and then Is_Space_Or_Tab (Peek (Offset)));
             end loop;
@@ -698,9 +843,7 @@ package body Libellus.Blocks with SPARK_Mode is
          end;
          Close_Unmatched;
          --  A new list unless the tip is a list of the same kind of marker.
-         if not (D.Nodes (Tip).Kind = List and then D.Nodes (Tip).Ordered = Ordered
-                 and then D.Nodes (Tip).Bullet = Bullet)
-         then
+         if not (Tip_Is (List) and then D.Nodes (Tip).Ordered = Ordered and then D.Nodes (Tip).Bullet = Bullet) then
             Add_Child (List, Child);
             if Stopped then
                return;
@@ -720,11 +863,15 @@ package body Libellus.Blocks with SPARK_Mode is
          Result := Opened_Container;
       end List_Item_Start;
 
-      procedure Indented_Code_Start (Result : out Start) is
+      procedure Indented_Code_Start (Result : out Start)
+      with Pre  => Sound and then Line_No >= 1,
+           Post => Sound and then D.Count >= D.Count'Old and then (if Stopped'Old then Stopped)
+                   and then (if Result = Opened_Container and then not Stopped then D.Count > D.Count'Old)
+      is
          Child : Node_Id;
       begin
          Result := None;
-         if Indented and then D.Nodes (Tip).Kind /= Paragraph and then not Blank then
+         if Indented and then not Tip_Is (Paragraph) and then not Blank then
             Advance_Offset (Code_Indent, True);
             Close_Unmatched;
             Add_Child (Code_Block, Child);
@@ -734,7 +881,10 @@ package body Libellus.Blocks with SPARK_Mode is
 
       -------------------------------------------------- one line
 
-      procedure Incorporate_Line is
+      procedure Incorporate_Line
+      with Pre  => Sound and then Line_No >= 1 and then not Partial_Tab,
+           Post => Sound
+      is
          Container    : Node_Id := 1;
          Matched_Leaf : Boolean;
       begin
@@ -746,6 +896,8 @@ package body Libellus.Blocks with SPARK_Mode is
 
          --  Continue the open blocks, from the document down.
          loop
+            pragma Loop_Invariant (Sound and then Container in 1 .. D.Count);
+            pragma Loop_Variant (Increases => Container);
             declare
                Last : constant Node_Id := D.Nodes (Container).Last_Child;
                Res  : Continuation;
@@ -771,7 +923,9 @@ package body Libellus.Blocks with SPARK_Mode is
          Matched_Leaf := D.Nodes (Container).Kind /= Paragraph and then Accepts_Lines (D.Nodes (Container).Kind);
 
          --  Open new blocks.
-         while not Matched_Leaf and then not Stopped loop
+         while not Matched_Leaf and then not Stopped and then Container /= No_Node loop
+            pragma Loop_Invariant (Sound and then Container in 1 .. D.Count);
+            pragma Loop_Variant (Increases => D.Count);
             Find_Next_Nonspace;
             declare
                R : Start := None;
@@ -810,7 +964,7 @@ package body Libellus.Blocks with SPARK_Mode is
                end case;
             end;
          end loop;
-         if Stopped then
+         if Stopped or else Container not in 1 .. D.Count then
             return;
          end if;
 
@@ -841,7 +995,7 @@ package body Libellus.Blocks with SPARK_Mode is
          end;
 
          --  What is left of the line is text.
-         if not All_Closed and then not Blank and then D.Nodes (Tip).Kind = Paragraph then
+         if not All_Closed and then not Blank and then Tip_Is (Paragraph) then
             Add_Line;   --  a lazy continuation line
          else
             Close_Unmatched;
@@ -883,16 +1037,25 @@ package body Libellus.Blocks with SPARK_Mode is
          return;
       end if;
       I := Source'First;
+      Line_First := Source'First;
+      Line_Last := Source'First - 1;
+      Offset := Source'First;
+      Next_Nonspace := Source'First;
       while I <= Source'Last and then not Stopped loop
+         pragma Loop_Invariant (Sound and then I >= Source'First and then Line_No <= I - Source'First);
+         pragma Loop_Variant (Increases => I);
          --  One line: to LF, CR or CR LF.
          declare
             J : Positive := I;
          begin
             while J <= Source'Last and then Source (J) /= ASCII.LF and then Source (J) /= ASCII.CR loop
+               pragma Loop_Invariant (J in I .. Source'Last);
+               pragma Loop_Variant (Increases => J);
                J := J + 1;
             end loop;
             Line_First := I;
             Line_Last := J - 1;
+            Partial_Tab := False;
             Line_No := Line_No + 1;
             Incorporate_Line;
             if J <= Source'Last and then Source (J) = ASCII.CR and then J < Source'Last
@@ -905,6 +1068,8 @@ package body Libellus.Blocks with SPARK_Mode is
       end loop;
       --  Close everything still open.
       while Tip /= No_Node loop
+         pragma Loop_Invariant (Sound);
+         pragma Loop_Variant (Decreases => Tip);
          Finalize (Tip, Line_No);
       end loop;
    end Parse;
