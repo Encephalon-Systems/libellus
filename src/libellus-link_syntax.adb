@@ -2,25 +2,28 @@ with Libellus.Classes; use Libellus.Classes;
 
 package body Libellus.Link_Syntax with SPARK_Mode is
 
-
    --  Spaces and tabs, at most one line feed, spaces and tabs.
    procedure Skip_Spaces_Newline (S : String; I : in out Positive; Last : Natural) is
+      Start : constant Positive := I with Ghost;
    begin
       while I <= Last and then S (I) in ' ' | ASCII.HT loop
+         pragma Loop_Invariant (I in Start .. Last);
+         pragma Loop_Variant (Increases => I);
          I := I + 1;
       end loop;
       if I <= Last and then S (I) = ASCII.LF then
          I := I + 1;
          while I <= Last and then S (I) in ' ' | ASCII.HT loop
+            pragma Loop_Invariant (I in Start + 1 .. Last);
+            pragma Loop_Variant (Increases => I);
             I := I + 1;
          end loop;
       end if;
    end Skip_Spaces_Newline;
 
-   --  A link destination at Text (I): its range (without angle brackets)
-   --  and where it ends. Ok is false when there is none.
-   procedure Destination (S : String; I : in out Positive; Last : Natural; First_D : out Positive; Last_D : out Natural;
-                          Ok : out Boolean) is
+   procedure Destination (S : String; I : in out Positive; Last : Natural; First_D : out Positive;
+                          Last_D : out Natural; Ok : out Boolean)
+   is
       Start : constant Positive := I;
    begin
       Ok := False;
@@ -30,6 +33,8 @@ package body Libellus.Link_Syntax with SPARK_Mode is
          I := I + 1;
          First_D := I;
          while I <= Last loop
+            pragma Loop_Invariant (I in Start + 1 .. Last and then First_D = Start + 1 and then not Ok);
+            pragma Loop_Variant (Increases => I);
             case S (I) is
                when '>' =>
                   Last_D := I - 1;
@@ -52,6 +57,8 @@ package body Libellus.Link_Syntax with SPARK_Mode is
          Depth : Natural := 0;
       begin
          while I <= Last loop
+            pragma Loop_Invariant (I in Start .. Last and then Depth <= 32);
+            pragma Loop_Variant (Increases => I);
             declare
                Ch : constant Character := S (I);
             begin
@@ -59,11 +66,11 @@ package body Libellus.Link_Syntax with SPARK_Mode is
                if Ch = '\' and then I < Last and then Is_ASCII_Punctuation (S (I + 1)) then
                   I := I + 2;
                elsif Ch = '(' then
-                  Depth := Depth + 1;
-                  if Depth > 32 then
+                  if Depth = 32 then
                      I := Start;
                      return;
                   end if;
+                  Depth := Depth + 1;
                   I := I + 1;
                elsif Ch = ')' then
                   exit when Depth = 0;
@@ -84,9 +91,9 @@ package body Libellus.Link_Syntax with SPARK_Mode is
       end;
    end Destination;
 
-   --  A link title at Text (I), in quotes or parentheses.
    procedure Title (S : String; I : in out Positive; Last : Natural; First_T : out Positive; Last_T : out Natural;
-                    Ok : out Boolean) is
+                    Ok : out Boolean)
+   is
       Start : constant Positive := I;
       Close : Character;
    begin
@@ -100,6 +107,8 @@ package body Libellus.Link_Syntax with SPARK_Mode is
       I := I + 1;
       First_T := I;
       while I <= Last loop
+         pragma Loop_Invariant (I in Start + 1 .. Last and then First_T = Start + 1 and then not Ok);
+         pragma Loop_Variant (Increases => I);
          if S (I) = Close then
             Last_T := I - 1;
             I := I + 1;
@@ -114,16 +123,20 @@ package body Libellus.Link_Syntax with SPARK_Mode is
          end if;
       end loop;
       I := Start;
+      First_T := Start;
+      Last_T := Start - 1;
    end Title;
 
-   --  A link label at Text (I) ('['): its length with the brackets, or 0.
    function Label_Length (S : String; I : Positive; Last : Natural) return Natural is
-      J : Positive := I + 1;
+      J : Positive;
    begin
       if I > Last or else S (I) /= '[' then
          return 0;
       end if;
+      J := I + 1;
       while J <= Last loop
+         pragma Loop_Invariant (J in I + 1 .. Last and then J - I <= Max_Label + 1);
+         pragma Loop_Variant (Increases => J);
          case S (J) is
             when ']' =>
                return (if J - I - 1 > Max_Label then 0 else J - I + 1);
@@ -138,14 +151,17 @@ package body Libellus.Link_Syntax with SPARK_Mode is
       end loop;
       return 0;
    end Label_Length;
+
    procedure Read_Definition (S : String; First : Positive; Last : Natural; D : out Definition; Ok : out Boolean) is
       N           : constant Natural := Label_Length (S, First, Last);
       I           : Positive;
+      Dest_Start  : Positive;
       Dest_End    : Positive;
       Blank_Label : Boolean := True;
       Found       : Boolean;
    begin
-      D := (others => <>);
+      D := (Label_First | Dest_First | Title_First => First, Label_Last | Dest_Last | Title_Last => First - 1,
+            Has_Title => False, Next => First + 1);
       Ok := False;
       if N < 2 then
          return;
@@ -166,9 +182,10 @@ package body Libellus.Link_Syntax with SPARK_Mode is
       end if;
       I := I + 1;
       Skip_Spaces_Newline (S, I, Last);
+      Dest_Start := I;
       Destination (S, I, Last, D.Dest_First, D.Dest_Last, Found);
       --  A definition's destination is empty only in angle brackets.
-      if not Found or else (D.Dest_Last < D.Dest_First and then S (D.Dest_First - 1) /= '<') then
+      if not Found or else (D.Dest_Last < D.Dest_First and then (Dest_Start > Last or else S (Dest_Start) /= '<')) then
          return;
       end if;
       Dest_End := I;
@@ -182,6 +199,8 @@ package body Libellus.Link_Syntax with SPARK_Mode is
             Title (S, J, Last, D.Title_First, D.Title_Last, Found);
             if Found then
                while J <= Last and then S (J) in ' ' | ASCII.HT loop
+                  pragma Loop_Invariant (J in Dest_End + 1 .. Last);
+                  pragma Loop_Variant (Increases => J);
                   J := J + 1;
                end loop;
                if J > Last or else S (J) = ASCII.LF then
@@ -189,11 +208,17 @@ package body Libellus.Link_Syntax with SPARK_Mode is
                   I := J;
                end if;
             end if;
+            if not D.Has_Title then
+               D.Title_First := First;
+               D.Title_Last := First - 1;
+            end if;
          end if;
       end;
       if not D.Has_Title then
          I := Dest_End;
          while I <= Last and then S (I) in ' ' | ASCII.HT loop
+            pragma Loop_Invariant (I in Dest_End .. Last);
+            pragma Loop_Variant (Increases => I);
             I := I + 1;
          end loop;
          if I <= Last and then S (I) /= ASCII.LF then

@@ -28,13 +28,14 @@ package body Libellus.Tags with SPARK_Mode is
 
    --  From J, past any whitespace (to at most Last + 1).
    function Skip_Space (S : String; J : Positive; Last : Natural) return Positive
-   with Pre  => Last <= S'Last and then Last < Positive'Last and then J <= Last + 1,
+   with Pre  => Last <= S'Last and then Last < Positive'Last and then J <= Last + 1 and then J >= S'First,
         Post => Skip_Space'Result in J .. Last + 1
    is
       K : Positive := J;
    begin
       while K <= Last and then Is_Tag_Space (S (K)) loop
          pragma Loop_Invariant (K in J .. Last);
+         pragma Loop_Variant (Increases => K);
          K := K + 1;
       end loop;
       return K;
@@ -43,7 +44,7 @@ package body Libellus.Tags with SPARK_Mode is
    --  A tag name from J: an ASCII letter, then letters, digits or '-'.
    --  The index just after it, or J when there is none.
    function Tag_Name (S : String; J : Positive; Last : Natural) return Positive
-   with Pre  => Last <= S'Last and then Last < Positive'Last and then J <= Last + 1,
+   with Pre  => Last <= S'Last and then Last < Positive'Last and then J <= Last + 1 and then J >= S'First,
         Post => Tag_Name'Result in J .. Last + 1
    is
       K : Positive := J;
@@ -54,6 +55,7 @@ package body Libellus.Tags with SPARK_Mode is
       K := J + 1;
       while K <= Last and then (Is_ASCII_Alphanumeric (S (K)) or else S (K) = '-') loop
          pragma Loop_Invariant (K in J + 1 .. Last);
+         pragma Loop_Variant (Increases => K);
          K := K + 1;
       end loop;
       return K;
@@ -83,6 +85,7 @@ package body Libellus.Tags with SPARK_Mode is
                N := After_Space + 1;
                while N <= Last and then (Is_ASCII_Alphanumeric (S (N)) or else S (N) in '_' | '.' | ':' | '-') loop
                   pragma Loop_Invariant (N in After_Space + 1 .. Last);
+                  pragma Loop_Variant (Increases => N);
                   N := N + 1;
                end loop;
                --  An optional value.
@@ -102,6 +105,7 @@ package body Libellus.Tags with SPARK_Mode is
                            begin
                               while E <= Last and then S (E) /= Q loop
                                  pragma Loop_Invariant (E in W + 1 .. Last);
+                                 pragma Loop_Variant (Increases => E);
                                  E := E + 1;
                               end loop;
                               if E > Last then
@@ -119,6 +123,7 @@ package body Libellus.Tags with SPARK_Mode is
                                 and then Character'Pos (S (E)) > 32
                               loop
                                  pragma Loop_Invariant (E in W .. Last);
+                                 pragma Loop_Variant (Increases => E);
                                  E := E + 1;
                               end loop;
                               if E = W then
@@ -147,7 +152,8 @@ package body Libellus.Tags with SPARK_Mode is
 
    function Closing_Tag (S : String; I : Positive; Last : Natural) return Natural is
    begin
-      if Last = Positive'Last or else I + 1 >= Last or else S (I) /= '<' or else S (I + 1) /= '/' then
+      if Last = Positive'Last or else I >= Last or else I + 1 >= Last or else S (I) /= '<' or else S (I + 1) /= '/'
+      then
          return 0;
       end if;
       declare
@@ -199,8 +205,8 @@ package body Libellus.Tags with SPARK_Mode is
       if not Starts_With (S, J, Last, Name) then
          return False;
       end if;
-      if Last - J + 1 = Name'Length then
-         return True;
+      if Last < J or else Last - J + 1 <= Name'Length then
+         return Last >= J - 1 and then Last - J + 1 = Name'Length;
       end if;
       declare
          A : constant Positive := J + Name'Length;
