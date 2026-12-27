@@ -7,7 +7,10 @@ with Ada.Streams.Stream_IO;
 with Ada.Text_IO; use Ada.Text_IO;
 with Libellus;          use Libellus;
 with Libellus.Classes;  use Libellus.Classes;
+with Libellus.Blocks;
 with Libellus.Entities;
+with Libellus.HTML;
+with Libellus.HTML.Conformance;
 with Libellus.UTF8;
 
 procedure Test_Libellus is
@@ -133,10 +136,63 @@ procedure Test_Libellus is
       end return;
    end Read;
 
+   --  Markdown as the spec's HTML (raw HTML passed through, as the spec has it).
+   function As_Spec (Markdown : String) return String is
+      D : Blocks.Document (Max_Nodes => Blocks.Node_Id (2 * Markdown'Length + 2),
+                           Max_Lines => Blocks.Line_Id (Markdown'Length + 1));
+      B : HTML.Buffer (Capacity => 16 * Markdown'Length + 256);
+   begin
+      Blocks.Parse (Markdown, D);
+      HTML.Conformance.Render_As_Spec (Markdown, D, B);
+      return HTML.Output (B);
+   end As_Spec;
+
+   --  The same through the library's own, safe, renderer.
+   function Safely (Markdown : String) return String is
+      D : Blocks.Document (Max_Nodes => Blocks.Node_Id (2 * Markdown'Length + 2),
+                           Max_Lines => Blocks.Line_Id (Markdown'Length + 1));
+      B : HTML.Buffer (Capacity => 16 * Markdown'Length + 256);
+   begin
+      Blocks.Parse (Markdown, D);
+      HTML.Render (Markdown, D, B);
+      return HTML.Output (B);
+   end Safely;
+
+   type Section_Count is record
+      Name         : String (1 .. 40) := [others => ' '];
+      Name_Last    : Natural := 0;
+      Passed, Seen : Natural := 0;
+   end record;
+   Sections : array (1 .. 40) of Section_Count;
+   Section_Total : Natural := 0;
+
+   procedure Count_Case (Section : String; Ok : Boolean) is
+      S : Natural := 0;
+   begin
+      for K in 1 .. Section_Total loop
+         if Sections (K).Name (1 .. Sections (K).Name_Last) = Section then
+            S := K;
+         end if;
+      end loop;
+      if S = 0 then
+         Section_Total := Section_Total + 1;
+         S := Section_Total;
+         Sections (S).Name_Last := Natural'Min (40, Section'Length);
+         Sections (S).Name (1 .. Sections (S).Name_Last) :=
+           Section (Section'First .. Section'First + Sections (S).Name_Last - 1);
+      end if;
+      Sections (S).Seen := Sections (S).Seen + 1;
+      if Ok then
+         Sections (S).Passed := Sections (S).Passed + 1;
+      end if;
+   end Count_Case;
+
    procedure Test_Spec is
-      Data  : constant String := Read ("tests/spec/cases.dat");
-      I     : Positive := Data'First;
-      Count : Natural := 0;
+      Data   : constant String := Read ("tests/spec/cases.dat");
+      I      : Positive := Data'First;
+      Count  : Natural := 0;
+      Passed : Natural := 0;
+      Show   : constant Boolean := Ada.Command_Line.Argument_Count > 0;
 
       --  The next field, up to Stop, from I; I moves past Stop.
       function Field (Stop : Character) return String is
@@ -158,22 +214,47 @@ procedure Test_Libellus is
             HT_Bytes : constant Natural := Natural'Value (Field (ASCII.LF));
             Markdown : constant String := Data (I .. I + MD_Bytes - 1);
             HTML     : constant String := Data (I + MD_Bytes .. I + MD_Bytes + HT_Bytes - 1);
-            pragma Unreferenced (Section, Markdown, HTML);
+            Got      : constant String := As_Spec (Markdown);
          begin
             I := I + MD_Bytes + HT_Bytes + 1;
             Count := Count + 1;
+            Count_Case (Section, Got = HTML);
+            if Got = HTML then
+               Passed := Passed + 1;
+            elsif Show and then (Ada.Command_Line.Argument (1) = Section
+                                 or else Ada.Command_Line.Argument (1) = Example'Image (2 .. Example'Image'Last))
+            then
+               Put_Line ("---- example" & Example'Image & " (" & Section & ")");
+               Put_Line (Markdown & "---- expected");
+               Put_Line (HTML & "---- got");
+               Put_Line (Got);
+            end if;
             if Example /= Count then
                Expect (False, "spec: example" & Example'Image & " out of order");
             end if;
          end;
       end loop;
       Expect (Count = 652, "spec: all 652 examples of CommonMark 0.31.2 read");
+      for K in 1 .. Section_Total loop
+         Put_Line ("     " & Sections (K).Name (1 .. Sections (K).Name_Last) & ":" & Sections (K).Passed'Image
+                   & " of" & Sections (K).Seen'Image);
+      end loop;
+      Put_Line ("spec examples passed:" & Passed'Image & " of" & Count'Image);
    end Test_Spec;
+
+   procedure Test_Safety is
+   begin
+      Expect (Safely ("<script>alert(1)</script>" & ASCII.LF) = "&lt;script&gt;alert(1)&lt;/script&gt;" & ASCII.LF,
+              "safety: an HTML block is written as text");
+      Expect (As_Spec ("<div>x</div>" & ASCII.LF) = "<div>x</div>" & ASCII.LF,
+              "safety: the conformance renderer alone passes it through");
+   end Test_Safety;
 
 begin
    Test_UTF8;
    Test_Classes;
    Test_Entities;
+   Test_Safety;
    Test_Spec;
    New_Line;
    if Failures = 0 then
