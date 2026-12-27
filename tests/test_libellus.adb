@@ -274,6 +274,14 @@ procedure Test_Libellus is
               & ASCII.LF, "safety: HTML in an image's description stays text");
       Expect (Safely ("9999999999. x" & ASCII.LF) = "<p>9999999999. x</p>" & ASCII.LF,
               "safety: a ten-digit list number is text, not an overflow");
+      Expect (Safely ("x <!-- a <? b --> c <!-- d <?" & ASCII.LF)
+              = "<p>x &lt;!-- a &lt;? b --&gt; c &lt;!-- d &lt;?</p>" & ASCII.LF,
+              "safety: raw HTML that never ends is text, after some that does");
+      declare
+         Nothing : constant String (0 .. -1) := [others => ' '];
+      begin
+         Expect (Safely (Nothing) = "", "safety: an empty text may have any bounds");
+      end;
    end Test_Safety;
 
 begin

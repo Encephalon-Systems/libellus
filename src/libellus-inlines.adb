@@ -215,7 +215,7 @@ package body Libellus.Inlines with SPARK_Mode is
          if I <= First then
             return 10;
          end if;
-         K := UTF8.Previous_Start (C.Text (First .. I - 1) & ' ', I);
+         K := UTF8.Previous_Start (C.Text (First .. I - 1), I);
          UTF8.Decode (C.Text, K, P, N);
          return P;
       end Before;
@@ -377,6 +377,12 @@ package body Libellus.Inlines with SPARK_Mode is
          Delim_Top  : Natural := 0;     --  the delimiter stack's top, 0 when empty
          Delim_Used : Natural := 0;
          Brack_Top  : Natural := 0;     --  the bracket stack's top (an index; brackets are a plain stack)
+
+         --  An ending of raw HTML that was looked for and not found: from
+         --  further on it cannot be found either. Without this, a text full
+         --  of "<!--" would be read to its end once for each.
+         type Ending is (Comment, Instruction, CDATA, Declaration);
+         Missing    : array (Ending) of Boolean := [others => False];
 
          procedure Add (Kind : Inline_Kind; F : Positive; L : Natural) is
             N : Inline_Id;
@@ -864,34 +870,46 @@ package body Libellus.Inlines with SPARK_Mode is
                elsif Tags.Starts_With (C.Text, I, Last, "<!--->") then
                   E := I + 5;
                elsif Tags.Starts_With (C.Text, I, Last, "<!--") then
-                  for K in I + 4 .. Last - 2 loop
-                     if C.Text (K .. K + 2) = "-->" then
-                        E := K + 2;
-                        exit;
-                     end if;
-                  end loop;
+                  if not Missing (Comment) then
+                     for K in I + 4 .. Last - 2 loop
+                        if C.Text (K .. K + 2) = "-->" then
+                           E := K + 2;
+                           exit;
+                        end if;
+                     end loop;
+                     Missing (Comment) := E = 0;
+                  end if;
                elsif Tags.Starts_With (C.Text, I, Last, "<?") then
-                  for K in I + 2 .. Last - 1 loop
-                     if C.Text (K .. K + 1) = "?>" then
-                        E := K + 1;
-                        exit;
-                     end if;
-                  end loop;
+                  if not Missing (Instruction) then
+                     for K in I + 2 .. Last - 1 loop
+                        if C.Text (K .. K + 1) = "?>" then
+                           E := K + 1;
+                           exit;
+                        end if;
+                     end loop;
+                     Missing (Instruction) := E = 0;
+                  end if;
                elsif Tags.Starts_With (C.Text, I, Last, "<![CDATA[") then
-                  for K in I + 9 .. Last - 2 loop
-                     if C.Text (K .. K + 2) = "]]>" then
-                        E := K + 2;
-                        exit;
-                     end if;
-                  end loop;
+                  if not Missing (CDATA) then
+                     for K in I + 9 .. Last - 2 loop
+                        if C.Text (K .. K + 2) = "]]>" then
+                           E := K + 2;
+                           exit;
+                        end if;
+                     end loop;
+                     Missing (CDATA) := E = 0;
+                  end if;
                elsif J <= Last and then C.Text (J) = '!' and then J < Last and then Is_ASCII_Letter (C.Text (J + 1))
                then
-                  for K in J + 2 .. Last loop
-                     if C.Text (K) = '>' then
-                        E := K;
-                        exit;
-                     end if;
-                  end loop;
+                  if not Missing (Declaration) then
+                     for K in J + 2 .. Last loop
+                        if C.Text (K) = '>' then
+                           E := K;
+                           exit;
+                        end if;
+                     end loop;
+                     Missing (Declaration) := E = 0;
+                  end if;
                elsif J <= Last and then C.Text (J) = '/' then
                   E := Tags.Closing_Tag (C.Text, I, Last);
                else

@@ -211,9 +211,9 @@ package body Libellus.Blocks with SPARK_Mode is
          end if;
       end Close_Unmatched;
 
-      --  The rest of the line, from Offset, as a content line of the tip.
-      procedure Add_Line
-      with Pre  => Sound,
+      --  The line from Offset up to To, as a content line of the tip.
+      procedure Add_Line (To : Natural)
+      with Pre  => Sound and then To <= Source'Last,
            Post => Sound and then D.Count = D.Count'Old and then (if Stopped'Old then Stopped)
       is
          Spaces : Natural := 0;
@@ -224,6 +224,7 @@ package body Libellus.Blocks with SPARK_Mode is
          if Partial_Tab then
             Offset := Offset + 1;
             Spaces := 4 - Column mod 4;
+            Partial_Tab := False;
          end if;
          if D.Used >= D.Max_Lines then
             D.Result := Out_Of_Lines;
@@ -231,7 +232,7 @@ package body Libellus.Blocks with SPARK_Mode is
             return;
          end if;
          D.Used := D.Used + 1;
-         D.Lines (D.Used) := (Spaces => Spaces, First => Offset, Last => Line_Last);
+         D.Lines (D.Used) := (Spaces => Spaces, First => Offset, Last => To);
          if D.Nodes (Tip).Last_Line < D.Nodes (Tip).First_Line then
             D.Nodes (Tip).First_Line := D.Used;
          end if;
@@ -495,7 +496,7 @@ package body Libellus.Blocks with SPARK_Mode is
                   H := H - 1;
                end loop;
                if H < First then
-                  Last := First - 1;   --  only '#': empty
+                  Last := Natural'Min (First - 1, Line_Last);   --  only '#': empty
                elsif H < Last and then Is_Space_Or_Tab (Source (H)) then
                   Last := H;
                   while Last >= First and then Is_Space_Or_Tab (Source (Last)) loop
@@ -507,15 +508,10 @@ package body Libellus.Blocks with SPARK_Mode is
             end;
             Offset := First;
             Partial_Tab := False;
-            declare
-               Saved : constant Natural := Line_Last;
-            begin
-               Line_Last := Last;
-               Add_Line;
-               Line_Last := Saved;
-            end;
+            Add_Line (To => Last);
          end;
          Offset := Line_Last + 1;
+         Partial_Tab := False;
          Result := Opened_Leaf;
       end ATX_Heading_Start;
 
@@ -623,7 +619,7 @@ package body Libellus.Blocks with SPARK_Mode is
                      Text (Used) := ASCII.LF;
                   end if;
                   for J in F .. D.Lines (K).Last loop
-                     pragma Loop_Invariant (Used < Text'Last);
+                     pragma Loop_Invariant (Used <= Text'Last);
                      exit when Used >= Text'Last;
                      Used := Used + 1;
                      Text (Used) := Source (J);
@@ -632,6 +628,7 @@ package body Libellus.Blocks with SPARK_Mode is
                pragma Loop_Invariant (Used <= Text'Last);
             end loop;
             while Used > 0 and then Is_Space_Or_Tab (Text (Used)) loop
+               pragma Loop_Invariant (Used <= Text'Last);
                pragma Loop_Variant (Decreases => Used);
                Used := Used - 1;
             end loop;
@@ -703,6 +700,7 @@ package body Libellus.Blocks with SPARK_Mode is
          D.Nodes (Container).Setext := True;
          D.Nodes (Container).Level := (if Ch = '=' then 1 else 2);
          Offset := Line_Last + 1;
+         Partial_Tab := False;
          Result := Opened_Leaf;
       end Setext_Heading_Start;
 
@@ -737,6 +735,7 @@ package body Libellus.Blocks with SPARK_Mode is
             Close_Unmatched;
             Add_Child (Thematic_Break, Child);
             Offset := Line_Last + 1;
+            Partial_Tab := False;
             Result := Opened_Leaf;
          end if;
       end Thematic_Break_Start;
@@ -996,14 +995,14 @@ package body Libellus.Blocks with SPARK_Mode is
 
          --  What is left of the line is text.
          if not All_Closed and then not Blank and then Tip_Is (Paragraph) then
-            Add_Line;   --  a lazy continuation line
+            Add_Line (To => Line_Last);   --  a lazy continuation line
          else
             Close_Unmatched;
             declare
                K : constant Block_Kind := D.Nodes (Container).Kind;
             begin
                if Accepts_Lines (K) then
-                  Add_Line;
+                  Add_Line (To => Line_Last);
                   if K = HTML_Block and then D.Nodes (Container).HTML_Kind in 1 .. 5
                     and then Offset <= Line_Last
                     and then Tags.Block_Ends (Source, Offset, Line_Last, D.Nodes (Container).HTML_Kind)
@@ -1017,7 +1016,7 @@ package body Libellus.Blocks with SPARK_Mode is
                      Add_Child (Paragraph, Child);
                      if not Stopped then
                         Advance_Next_Nonspace;
-                        Add_Line;
+                        Add_Line (To => Line_Last);
                      end if;
                   end;
                end if;
@@ -1034,6 +1033,10 @@ package body Libellus.Blocks with SPARK_Mode is
       if Source'Length > Max_Source or else Source'Last > Positive'Last - Max_Source then
          D.Result := Too_Long;
          D.Nodes (1).Open := False;
+         return;
+      end if;
+      if Source'Length = 0 then
+         D.Nodes (1).Open := False;   --  nothing to read; its bounds may be any
          return;
       end if;
       I := Source'First;

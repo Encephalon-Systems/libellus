@@ -2,8 +2,9 @@ with "../libellus.gpr";
 
 project Libellus_Tests is
    for Source_Dirs use (".");
-   for Object_Dir use "../obj/tests";
-   for Exec_Dir use "../bin";
+   for Object_Dir use "../obj/tests-contracts-" & Libellus.Contracts;
+   for Create_Missing_Dirs use "True";
+   for Exec_Dir use "../bin/tests-contracts-" & Libellus.Contracts;
    for Main use ("test_libellus.adb");
 
    package Compiler renames Libellus.Compiler;
