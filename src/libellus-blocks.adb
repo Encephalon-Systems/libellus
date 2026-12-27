@@ -1,4 +1,5 @@
 with Libellus.Classes; use Libellus.Classes;
+with Libellus.Link_Syntax;
 with Libellus.Tags;
 
 package body Libellus.Blocks with SPARK_Mode is
@@ -486,6 +487,67 @@ package body Libellus.Blocks with SPARK_Mode is
          Result := Opened_Leaf;
       end HTML_Block_Start;
 
+      --  Whether a paragraph's lines are all link reference definitions.
+      function Only_Definitions (N : Node) return Boolean is
+         Size : Natural := 0;
+      begin
+         --  The usual case, quickly: a definition starts with '['.
+         if N.First_Line not in D.Lines'Range then
+            return False;
+         end if;
+         declare
+            F : Positive := D.Lines (N.First_Line).First;
+         begin
+            while F <= D.Lines (N.First_Line).Last and then Is_Space_Or_Tab (Source (F)) loop
+               F := F + 1;
+            end loop;
+            if F > D.Lines (N.First_Line).Last or else Source (F) /= '[' then
+               return False;
+            end if;
+         end;
+         for K in N.First_Line .. N.Last_Line loop
+            Size := Size + (D.Lines (K).Last - D.Lines (K).First + 1) + 1;
+         end loop;
+         declare
+            Text : String (1 .. Size + 1) := [others => ' '];
+            Used : Natural := 0;
+            I    : Positive := 1;
+            Def  : Link_Syntax.Definition;
+            Ok   : Boolean;
+         begin
+            --  The lines as the inline parser sees them: without the spaces
+            --  and tabs that begin each, joined by line feeds.
+            for K in N.First_Line .. N.Last_Line loop
+               declare
+                  F : Positive := D.Lines (K).First;
+               begin
+                  while F <= D.Lines (K).Last and then Is_Space_Or_Tab (Source (F)) loop
+                     F := F + 1;
+                  end loop;
+                  if K > N.First_Line then
+                     Used := Used + 1;
+                     Text (Used) := ASCII.LF;
+                  end if;
+                  for J in F .. D.Lines (K).Last loop
+                     Used := Used + 1;
+                     Text (Used) := Source (J);
+                  end loop;
+               end;
+            end loop;
+            while Used > 0 and then Is_Space_Or_Tab (Text (Used)) loop
+               Used := Used - 1;
+            end loop;
+            while I <= Used loop
+               Link_Syntax.Read_Definition (Text, I, Used, Def, Ok);
+               if not Ok then
+                  return False;
+               end if;
+               I := Def.Next;
+            end loop;
+            return Used > 0;
+         end;
+      end Only_Definitions;
+
       procedure Setext_Heading_Start (Container : Node_Id; Result : out Start) is
          I  : Positive := Next_Nonspace;
          Ch : constant Character := Peek (Next_Nonspace);
@@ -503,8 +565,11 @@ package body Libellus.Blocks with SPARK_Mode is
          if Peek (I) /= ASCII.NUL then
             return;
          end if;
-         --  (Link reference definitions at the paragraph's start are
-         --  taken out first: stage 3.)
+         --  The link reference definitions at the paragraph's start do not
+         --  count: if they are all it holds, this line is not an underline.
+         if Only_Definitions (D.Nodes (Container)) then
+            return;
+         end if;
          Close_Unmatched;
          D.Nodes (Container).Kind := Heading;
          D.Nodes (Container).Setext := True;

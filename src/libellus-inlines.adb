@@ -1,0 +1,1080 @@
+with Libellus.Case_Fold_Table;
+with Libellus.Classes;  use Libellus.Classes;
+with Libellus.Entities;
+with Libellus.Link_Syntax; use Libellus.Link_Syntax;
+with Libellus.Tags;
+with Libellus.UTF8;
+
+package body Libellus.Inlines with SPARK_Mode is
+
+   use Blocks;
+
+   --  A character reference at S (I) ('&'): its code points and length,
+   --  or Length 0 when there is none.
+   procedure Reference_At (S : String; I : Positive; One, Two : out Code_Point; Length : out Natural) is
+      J : Positive := I + 1;
+   begin
+      One := 0;
+      Two := 0;
+      Length := 0;
+      if J <= S'Last and then S (J) = '#' then
+         J := J + 1;
+         declare
+            Hex         : constant Boolean := J <= S'Last and then S (J) in 'x' | 'X';
+            Value       : Natural := 0;
+            Digits_Read : Natural := 0;
+            Limit       : constant Natural := (if Hex then 6 else 7);
+         begin
+            if Hex then
+               J := J + 1;
+            end if;
+            while J <= S'Last and then Digits_Read < Limit loop
+               declare
+                  Ch : constant Character := S (J);
+                  V  : Integer := -1;
+               begin
+                  if Ch in '0' .. '9' then
+                     V := Character'Pos (Ch) - Character'Pos ('0');
+                  elsif Hex and then Ch in 'a' .. 'f' then
+                     V := Character'Pos (Ch) - Character'Pos ('a') + 10;
+                  elsif Hex and then Ch in 'A' .. 'F' then
+                     V := Character'Pos (Ch) - Character'Pos ('A') + 10;
+                  end if;
+                  exit when V < 0;
+                  Value := Value * (if Hex then 16 else 10) + V;
+                  Digits_Read := Digits_Read + 1;
+                  J := J + 1;
+               end;
+            end loop;
+            if Digits_Read > 0 and then J <= S'Last and then S (J) = ';' then
+               One := (if Value = 0 or else Value > 16#10_FFFF# or else Value in 16#D800# .. 16#DFFF#
+                       then Replacement else Code_Point (Value));
+               Length := J - I + 1;
+            end if;
+         end;
+      else
+         while J <= S'Last and then J - I <= Entities.Longest_Name and then Is_ASCII_Alphanumeric (S (J)) loop
+            J := J + 1;
+         end loop;
+         if J > I + 1 and then J <= S'Last and then S (J) = ';' then
+            declare
+               Found : Boolean;
+            begin
+               Entities.Lookup (S (I + 1 .. J - 1), One, Two, Found);
+               if Found then
+                  Length := J - I + 1;
+               end if;
+            end;
+         end if;
+      end if;
+   end Reference_At;
+
+   procedure Unescape (S : String; Into : in out String; Last : out Natural) is
+      I : Positive := S'First;
+
+      procedure Put (P : Code_Point) is
+         N : constant Positive := UTF8.Encoded_Length (P);
+      begin
+         if Last + N <= Into'Last then
+            UTF8.Encode (P, Into, Last + 1);
+            Last := Last + N;
+         end if;
+      end Put;
+   begin
+      Last := 0;
+      while I <= S'Last loop
+         if S (I) = '\' and then I < S'Last and then Is_ASCII_Punctuation (S (I + 1)) then
+            Last := Last + 1;
+            Into (Last) := S (I + 1);
+            I := I + 2;
+         elsif S (I) = '&' then
+            declare
+               One, Two : Code_Point;
+               Length   : Natural;
+            begin
+               Reference_At (S, I, One, Two, Length);
+               if Length > 0 then
+                  Put (One);
+                  if Two /= 0 then
+                     Put (Two);
+                  end if;
+                  I := I + Length;
+               else
+                  Last := Last + 1;
+                  Into (Last) := '&';
+                  I := I + 1;
+               end if;
+            end;
+         else
+            Last := Last + 1;
+            Into (Last) := S (I);
+            I := I + 1;
+         end if;
+      end loop;
+   end Unescape;
+
+   procedure Read (Source : String; D : Blocks.Document; C : in out Content) is
+
+      Full : Boolean := False;   --  out of room: stop
+
+      ---------------------------------------------------------- the tree
+
+      procedure New_Node (Kind : Inline_Kind; First : Positive; Last : Natural; N : out Inline_Id) is
+      begin
+         if C.Count >= C.Max_Inlines then
+            Full := True;
+            C.Result := Out_Of_Room;
+            N := No_Inline;
+            return;
+         end if;
+         C.Count := C.Count + 1;
+         N := C.Count;
+         C.Nodes (N) := (Kind => Kind, First => First, Last => Last, others => <>);
+      end New_Node;
+
+      procedure Append_Child (Parent, N : Inline_Id) is
+         L : constant Inline_Id := C.Nodes (Parent).Last_Child;
+      begin
+         C.Nodes (N).Parent := Parent;
+         C.Nodes (N).Prev := L;
+         C.Nodes (N).Next := No_Inline;
+         if L = No_Inline then
+            C.Nodes (Parent).First_Child := N;
+         else
+            C.Nodes (L).Next := N;
+         end if;
+         C.Nodes (Parent).Last_Child := N;
+      end Append_Child;
+
+      procedure Unlink (N : Inline_Id) is
+         P : constant Inline_Id := C.Nodes (N).Parent;
+         A : constant Inline_Id := C.Nodes (N).Prev;
+         B : constant Inline_Id := C.Nodes (N).Next;
+      begin
+         if A = No_Inline then
+            if P /= No_Inline then
+               C.Nodes (P).First_Child := B;
+            end if;
+         else
+            C.Nodes (A).Next := B;
+         end if;
+         if B = No_Inline then
+            if P /= No_Inline then
+               C.Nodes (P).Last_Child := A;
+            end if;
+         else
+            C.Nodes (B).Prev := A;
+         end if;
+         C.Nodes (N).Parent := No_Inline;
+         C.Nodes (N).Prev := No_Inline;
+         C.Nodes (N).Next := No_Inline;
+      end Unlink;
+
+      procedure Insert_After (Ref, N : Inline_Id) is
+         P : constant Inline_Id := C.Nodes (Ref).Parent;
+         B : constant Inline_Id := C.Nodes (Ref).Next;
+      begin
+         C.Nodes (N).Parent := P;
+         C.Nodes (N).Prev := Ref;
+         C.Nodes (N).Next := B;
+         C.Nodes (Ref).Next := N;
+         if B = No_Inline then
+            C.Nodes (P).Last_Child := N;
+         else
+            C.Nodes (B).Prev := N;
+         end if;
+      end Insert_After;
+
+      --  The siblings after From and before Upto (No_Inline: to the end)
+      --  become the children of N, which takes their place after From.
+      procedure Wrap (From, Upto, N : Inline_Id) is
+         Cur : Inline_Id := C.Nodes (From).Next;
+      begin
+         while Cur /= No_Inline and then Cur /= Upto loop
+            declare
+               Following : constant Inline_Id := C.Nodes (Cur).Next;
+            begin
+               Unlink (Cur);
+               Append_Child (N, Cur);
+               Cur := Following;
+            end;
+         end loop;
+         Insert_After (From, N);
+      end Wrap;
+
+      ---------------------------------------------------------- characters
+
+      function Is_Escapable (Ch : Character) return Boolean renames Is_ASCII_Punctuation;
+
+      --  The code point before Text (I), or LF (whitespace) at the start.
+      function Before (I, First : Positive) return Code_Point is
+         K : Positive;
+         P : Code_Point;
+         N : Positive;
+      begin
+         if I <= First then
+            return 10;
+         end if;
+         K := UTF8.Previous_Start (C.Text (First .. I - 1) & ' ', I);
+         UTF8.Decode (C.Text, K, P, N);
+         return P;
+      end Before;
+
+      function After (I : Positive; Last : Natural) return Code_Point is
+         P : Code_Point;
+         N : Positive;
+      begin
+         if I > Last then
+            return 10;
+         end if;
+         UTF8.Decode (C.Text (I .. Last), I, P, N);
+         return P;
+      end After;
+
+      function Is_Space_Point (P : Code_Point) return Boolean is (Is_Unicode_Whitespace (P));
+      function Is_Punct_Point (P : Code_Point) return Boolean is (Is_Unicode_Punctuation (P));
+
+      ---------------------------------------------------------- labels
+
+      --  The case folding of P, by binary search; P itself when it has none.
+      procedure Fold (P : Code_Point; One, Two, Three : out Code_Point) is
+         use Case_Fold_Table;
+         Lo : Natural := Table'First;
+         Hi : Natural := Table'Last;
+      begin
+         One := P;
+         Two := 0;
+         Three := 0;
+         while Lo <= Hi loop
+            declare
+               Mid : constant Positive := Lo + (Hi - Lo) / 2;
+            begin
+               if Table (Mid).From = P then
+                  One := Table (Mid).One;
+                  Two := Table (Mid).Two;
+                  Three := Table (Mid).Three;
+                  return;
+               elsif Table (Mid).From < P then
+                  Lo := Mid + 1;
+               else
+                  exit when Mid = Table'First;
+                  Hi := Mid - 1;
+               end if;
+            end;
+         end loop;
+      end Fold;
+
+      --  Text (First .. Last), a label without its brackets, normalised
+      --  into Labels: case folded, its ends trimmed, each run of spaces,
+      --  tabs and line feeds one space. LF, LL: where it went.
+      procedure Normalize (First : Positive; Last : Natural; LF_Out, LL : out Natural) is
+         I       : Positive := First;
+         Pending : Boolean := False;   --  a space to write before the next character
+         Start   : constant Positive := C.Labels_Used + 1;
+
+         procedure Put (P : Code_Point) is
+            N : constant Positive := UTF8.Encoded_Length (P);
+         begin
+            if C.Labels_Used + N > C.Labels'Last then
+               Full := True;
+               C.Result := Out_Of_Room;
+               return;
+            end if;
+            UTF8.Encode (P, C.Labels, C.Labels_Used + 1);
+            C.Labels_Used := C.Labels_Used + N;
+         end Put;
+      begin
+         while I <= Last loop
+            declare
+               P             : Code_Point;
+               N             : Positive;
+               A, B, Third   : Code_Point;
+            begin
+               UTF8.Decode (C.Text (I .. Last), I, P, N);
+               if P in 32 | 9 | 10 | 13 then
+                  Pending := C.Labels_Used >= Start;
+               else
+                  if Pending then
+                     Put (32);
+                     Pending := False;
+                  end if;
+                  Fold (P, A, B, Third);
+                  Put (A);
+                  if B /= 0 then
+                     Put (B);
+                  end if;
+                  if Third /= 0 then
+                     Put (Third);
+                  end if;
+               end if;
+               I := I + N;
+            end;
+         end loop;
+         LF_Out := Start;
+         LL := C.Labels_Used;
+      end Normalize;
+
+      --  The definition whose label matches Text (First .. Last), or 0.
+      procedure Find_Reference (First : Positive; Last : Natural; Found : out Natural) is
+         Mark          : constant Natural := C.Labels_Used;
+         LFirst, LLast : Natural;
+      begin
+         Found := 0;
+         Normalize (First, Last, LFirst, LLast);
+         if LLast >= LFirst then
+            for R in 1 .. C.Ref_Count loop
+               if C.Labels (C.Refs (R).Label_First .. C.Refs (R).Label_Last) = C.Labels (LFirst .. LLast) then
+                  Found := R;
+                  exit;
+               end if;
+            end loop;
+         end if;
+         C.Labels_Used := Mark;   --  the label was only for comparing
+      end Find_Reference;
+
+
+      ---------------------------------------------------------- definitions
+
+      --  Link reference definitions at the start of Text (First .. Last):
+      --  each is recorded (the first of a label wins) and First moves past.
+      --  Link reference definitions at the start of Text (First .. Last):
+      --  each is recorded (the first of a label wins) and First moves past.
+      procedure Definitions (First : in out Positive; Last : Natural) is
+         Def   : Link_Syntax.Definition;
+         Ok    : Boolean;
+         Taken : Natural;
+      begin
+         while First <= Last and then not Full loop
+            Link_Syntax.Read_Definition (C.Text, First, Last, Def, Ok);
+            exit when not Ok;
+            Find_Reference (Def.Label_First, Def.Label_Last, Taken);
+            if Taken = 0 then
+               if C.Ref_Count >= C.Refs'Last then
+                  Full := True;
+                  C.Result := Out_Of_Room;
+                  return;
+               end if;
+               C.Ref_Count := C.Ref_Count + 1;
+               declare
+                  R : Reference renames C.Refs (C.Ref_Count);
+               begin
+                  Normalize (Def.Label_First, Def.Label_Last, R.Label_First, R.Label_Last);
+                  R.Dest_First := Def.Dest_First;
+                  R.Dest_Last := Def.Dest_Last;
+                  R.Has_Title := Def.Has_Title;
+                  R.Title_First := Def.Title_First;
+                  R.Title_Last := Def.Title_Last;
+               end;
+            end if;
+            First := Def.Next;
+         end loop;
+      end Definitions;
+
+      ---------------------------------------------------------- one block
+
+      procedure Parse (Root : Inline_Id; First : Positive; Last : Natural) is
+         I          : Positive := First;
+         Delim_Top  : Natural := 0;     --  the delimiter stack's top, 0 when empty
+         Delim_Used : Natural := 0;
+         Brack_Top  : Natural := 0;     --  the bracket stack's top (an index; brackets are a plain stack)
+
+         procedure Add (Kind : Inline_Kind; F : Positive; L : Natural) is
+            N : Inline_Id;
+         begin
+            New_Node (Kind, F, L, N);
+            if N /= No_Inline then
+               Append_Child (Root, N);
+            end if;
+         end Add;
+
+         procedure Add_Char (One : Code_Point; Two : Code_Point := 0) is
+            N : Inline_Id;
+         begin
+            New_Node (Char, 1, 0, N);
+            if N /= No_Inline then
+               C.Nodes (N).One := One;
+               C.Nodes (N).Two := Two;
+               Append_Child (Root, N);
+            end if;
+         end Add_Char;
+
+         procedure Remove_Delimiter (K : Positive) is
+            P : constant Natural := C.Delims (K).Prev;
+            N : constant Natural := C.Delims (K).Next;
+         begin
+            if P /= 0 then
+               C.Delims (P).Next := N;
+            end if;
+            if N /= 0 then
+               C.Delims (N).Prev := P;
+            else
+               Delim_Top := P;
+            end if;
+         end Remove_Delimiter;
+
+         --  The emphasis among the delimiters above Bottom (the spec's
+         --  "process emphasis"); afterwards they are all gone.
+         procedure Process_Emphasis (Bottom : Natural) is
+            type Bottoms is array (Boolean, 0 .. 5) of Natural;   --  '*' is True
+            Openers_Bottom : Bottoms := [others => [others => Bottom]];
+            Closer         : Natural := 0;
+         begin
+            --  The first delimiter above Bottom.
+            Closer := Delim_Top;
+            while Closer /= 0 and then C.Delims (Closer).Prev /= Bottom loop
+               Closer := C.Delims (Closer).Prev;
+            end loop;
+            if Delim_Top = Bottom then
+               Closer := 0;
+            end if;
+            while Closer /= 0 loop
+               if not C.Delims (Closer).Can_Close then
+                  Closer := C.Delims (Closer).Next;
+               else
+                  declare
+                     Cl      : constant Delimiter := C.Delims (Closer);
+                     Slot    : constant Natural := (if Cl.Can_Open then 3 else 0) + Cl.Initial mod 3;
+                     Star    : constant Boolean := Cl.Ch = '*';
+                     Opener  : Natural := Cl.Prev;
+                     Found   : Boolean := False;
+                  begin
+                     while Opener /= 0 and then Opener /= Bottom and then Opener /= Openers_Bottom (Star, Slot) loop
+                        declare
+                           Op       : constant Delimiter := C.Delims (Opener);
+                           Odd      : constant Boolean :=
+                             (Cl.Can_Open or else Op.Can_Close) and then Cl.Initial mod 3 /= 0
+                             and then (Op.Initial + Cl.Initial) mod 3 = 0;
+                        begin
+                           if Op.Ch = Cl.Ch and then Op.Can_Open and then not Odd then
+                              Found := True;
+                              exit;
+                           end if;
+                        end;
+                        Opener := C.Delims (Opener).Prev;
+                     end loop;
+                     if Found then
+                        declare
+                           Use_Count : constant Positive :=
+                             (if C.Delims (Closer).Count >= 2 and then C.Delims (Opener).Count >= 2 then 2 else 1);
+                           O_Node    : constant Inline_Id := C.Delims (Opener).Node;
+                           C_Node    : constant Inline_Id := C.Delims (Closer).Node;
+                           E         : Inline_Id;
+                        begin
+                           C.Delims (Opener).Count := C.Delims (Opener).Count - Use_Count;
+                           C.Delims (Closer).Count := C.Delims (Closer).Count - Use_Count;
+                           C.Nodes (O_Node).Last := C.Nodes (O_Node).Last - Use_Count;
+                           C.Nodes (C_Node).First := C.Nodes (C_Node).First + Use_Count;
+                           New_Node ((if Use_Count = 2 then Strong else Emphasis), 1, 0, E);
+                           if E = No_Inline then
+                              return;
+                           end if;
+                           Wrap (O_Node, C_Node, E);
+                           --  The delimiters between them are spent.
+                           declare
+                              K : Natural := C.Delims (Closer).Prev;
+                           begin
+                              while K /= 0 and then K /= Opener loop
+                                 declare
+                                    Below : constant Natural := C.Delims (K).Prev;
+                                 begin
+                                    Remove_Delimiter (K);
+                                    K := Below;
+                                 end;
+                              end loop;
+                           end;
+                           if C.Delims (Opener).Count = 0 then
+                              Unlink (O_Node);
+                              Remove_Delimiter (Opener);
+                           end if;
+                           if C.Delims (Closer).Count = 0 then
+                              declare
+                                 Following : constant Natural := C.Delims (Closer).Next;
+                              begin
+                                 Unlink (C_Node);
+                                 Remove_Delimiter (Closer);
+                                 Closer := Following;
+                              end;
+                           end if;
+                        end;
+                     else
+                        Openers_Bottom (Star, Slot) := Cl.Prev;
+                        declare
+                           Following : constant Natural := Cl.Next;
+                        begin
+                           if not Cl.Can_Open then
+                              Remove_Delimiter (Closer);
+                           end if;
+                           Closer := Following;
+                        end;
+                     end if;
+                  end;
+               end if;
+            end loop;
+            --  Every delimiter above Bottom is now text.
+            while Delim_Top /= 0 and then Delim_Top /= Bottom loop
+               Remove_Delimiter (Delim_Top);
+            end loop;
+         end Process_Emphasis;
+
+         procedure Delimiter_Run is
+            Ch     : constant Character := C.Text (I);
+            Start  : constant Positive := I;
+            N      : Inline_Id;
+         begin
+            while I <= Last and then C.Text (I) = Ch loop
+               I := I + 1;
+            end loop;
+            declare
+               P_Before : constant Code_Point := Before (Start, First);
+               P_After  : constant Code_Point := After (I, Last);
+               Left     : constant Boolean :=
+                 not Is_Space_Point (P_After)
+                 and then (not Is_Punct_Point (P_After) or else Is_Space_Point (P_Before)
+                           or else Is_Punct_Point (P_Before));
+               Right    : constant Boolean :=
+                 not Is_Space_Point (P_Before)
+                 and then (not Is_Punct_Point (P_Before) or else Is_Space_Point (P_After)
+                           or else Is_Punct_Point (P_After));
+               Opens    : constant Boolean :=
+                 (if Ch = '*' then Left else Left and then (not Right or else Is_Punct_Point (P_Before)));
+               Closes   : constant Boolean :=
+                 (if Ch = '*' then Right else Right and then (not Left or else Is_Punct_Point (P_After)));
+            begin
+               New_Node (Text, Start, I - 1, N);
+               if N = No_Inline then
+                  return;
+               end if;
+               Append_Child (Root, N);
+               if Opens or else Closes then
+                  Delim_Used := Delim_Used + 1;
+                  C.Delims (Delim_Used) :=
+                    (Node => N, Ch => Ch, Count => I - Start, Initial => I - Start, Can_Open => Opens,
+                     Can_Close => Closes, Prev => Delim_Top, Next => 0);
+                  if Delim_Top /= 0 then
+                     C.Delims (Delim_Top).Next := Delim_Used;
+                  end if;
+                  Delim_Top := Delim_Used;
+               end if;
+            end;
+         end Delimiter_Run;
+
+         procedure Open_Bracket (Image : Boolean) is
+            N : Inline_Id;
+         begin
+            New_Node (Text, I, I + (if Image then 1 else 0), N);
+            if N = No_Inline then
+               return;
+            end if;
+            Append_Child (Root, N);
+            I := I + (if Image then 2 else 1);
+            if Brack_Top > 0 then
+               C.Brackets (Brack_Top).Bracket_After := True;
+            end if;
+            Brack_Top := Brack_Top + 1;
+            C.Brackets (Brack_Top) := (Node => N, Image => Image, Active => True, Bracket_After => False,
+                                       After => I, Bottom => Delim_Top);
+         end Open_Bracket;
+
+         procedure Close_Bracket is
+            Start   : constant Positive := I;
+            Matched : Boolean := False;
+            DF, TF  : Positive := 1;
+            DL, TL  : Natural := 0;
+            Titled  : Boolean := False;
+         begin
+            I := I + 1;
+            if Brack_Top = 0 then
+               Add (Text, Start, Start);
+               return;
+            end if;
+            if not C.Brackets (Brack_Top).Active then
+               Brack_Top := Brack_Top - 1;
+               Add (Text, Start, Start);
+               return;
+            end if;
+            --  An inline link: ( destination title ).
+            if I <= Last and then C.Text (I) = '(' then
+               declare
+                  J  : Positive := I + 1;
+                  Ok : Boolean;
+               begin
+                  Skip_Spaces_Newline (C.Text, J, Last);
+                  Destination (C.Text, J, Last, DF, DL, Ok);
+                  if Ok then
+                     declare
+                        K : Positive := J;
+                     begin
+                        Skip_Spaces_Newline (C.Text, K, Last);
+                        if K > J then
+                           Title (C.Text, K, Last, TF, TL, Titled);
+                           Skip_Spaces_Newline (C.Text, K, Last);
+                        end if;
+                        if K <= Last and then C.Text (K) = ')' then
+                           Matched := True;
+                           I := K + 1;
+                        else
+                           Titled := False;
+                        end if;
+                     end;
+                  end if;
+               end;
+            end if;
+            --  A reference: full, collapsed or shortcut.
+            if not Matched then
+               declare
+                  N      : constant Natural := Label_Length (C.Text, I, Last);
+                  LF     : Positive := 1;
+                  LL     : Natural := 0;
+                  Has    : Boolean := False;
+                  R      : Natural;
+               begin
+                  if N > 2 then
+                     LF := I + 1;
+                     LL := I + N - 2;
+                     Has := True;
+                  elsif not C.Brackets (Brack_Top).Bracket_After then
+                     LF := C.Brackets (Brack_Top).After;
+                     LL := Start - 1;
+                     Has := LL - LF + 1 <= Max_Label;
+                  end if;
+                  if Has then
+                     Find_Reference (LF, LL, R);
+                     if R /= 0 then
+                        Matched := True;
+                        DF := C.Refs (R).Dest_First;
+                        DL := C.Refs (R).Dest_Last;
+                        Titled := C.Refs (R).Has_Title;
+                        TF := C.Refs (R).Title_First;
+                        TL := C.Refs (R).Title_Last;
+                        if N > 0 then
+                           I := I + N;   --  past "[label]" or "[]"
+                        end if;
+                     end if;
+                  end if;
+               end;
+            end if;
+            if not Matched then
+               Brack_Top := Brack_Top - 1;
+               I := Start + 1;
+               Add (Text, Start, Start);
+               return;
+            end if;
+            declare
+               B : constant Bracket := C.Brackets (Brack_Top);
+               L : Inline_Id;
+            begin
+               New_Node ((if B.Image then Image else Link), 1, 0, L);
+               if L = No_Inline then
+                  return;
+               end if;
+               C.Nodes (L).Dest_First := DF;
+               C.Nodes (L).Dest_Last := DL;
+               C.Nodes (L).Has_Title := Titled;
+               C.Nodes (L).Title_First := TF;
+               C.Nodes (L).Title_Last := TL;
+               Wrap (B.Node, No_Inline, L);
+               Process_Emphasis (B.Bottom);
+               Unlink (B.Node);
+               Brack_Top := Brack_Top - 1;
+               --  No link inside a link: the '[' openers before it are spent.
+               if not B.Image then
+                  for K in 1 .. Brack_Top loop
+                     if not C.Brackets (K).Image then
+                        C.Brackets (K).Active := False;
+                     end if;
+                  end loop;
+               end if;
+            end;
+         end Close_Bracket;
+
+         procedure Backtick is
+            Start : constant Positive := I;
+            N     : Natural := 0;
+         begin
+            while I <= Last and then C.Text (I) = '`' loop
+               N := N + 1;
+               I := I + 1;
+            end loop;
+            declare
+               J : Positive := I;
+            begin
+               while J <= Last loop
+                  if C.Text (J) = '`' then
+                     declare
+                        Run_Start : constant Positive := J;
+                        M         : Natural := 0;
+                     begin
+                        while J <= Last and then C.Text (J) = '`' loop
+                           M := M + 1;
+                           J := J + 1;
+                        end loop;
+                        if M = N then
+                           declare
+                              F : Positive := I;
+                              L : Natural := Run_Start - 1;
+                              All_Space : Boolean := True;
+                           begin
+                              for K in F .. L loop
+                                 if C.Text (K) not in ' ' | ASCII.LF then
+                                    All_Space := False;
+                                 end if;
+                              end loop;
+                              if not All_Space and then L > F and then C.Text (F) in ' ' | ASCII.LF
+                                and then C.Text (L) in ' ' | ASCII.LF
+                              then
+                                 F := F + 1;
+                                 L := L - 1;
+                              end if;
+                              Add (Code, F, L);
+                              I := J;
+                              return;
+                           end;
+                        end if;
+                     end;
+                  else
+                     J := J + 1;
+                  end if;
+               end loop;
+            end;
+            Add (Text, Start, I - 1);   --  no closing run: the backticks are text
+         end Backtick;
+
+         procedure Ampersand is
+            One, Two : Code_Point;
+            Length   : Natural;
+         begin
+            Reference_At (C.Text (I .. Last), I, One, Two, Length);
+            if Length > 0 then
+               Add_Char (One, Two);
+               I := I + Length;
+            else
+               Add (Text, I, I);
+               I := I + 1;
+            end if;
+         end Ampersand;
+
+         --  An autolink or raw HTML at '<'; else the '<' is text.
+         procedure Angle is
+            J : constant Positive := I + 1;
+         begin
+            --  A URI autolink: a scheme of 2 to 32 characters, ':', then
+            --  no spaces, controls, '<' or '>'.
+            if J <= Last and then Is_ASCII_Letter (C.Text (J)) then
+               declare
+                  K : Positive := J + 1;
+               begin
+                  while K <= Last and then K - J < 32
+                    and then (Is_ASCII_Alphanumeric (C.Text (K)) or else C.Text (K) in '+' | '.' | '-')
+                  loop
+                     K := K + 1;
+                  end loop;
+                  if K - J >= 2 and then K <= Last and then C.Text (K) = ':' then
+                     declare
+                        M : Positive := K + 1;
+                     begin
+                        while M <= Last and then C.Text (M) not in '<' | '>' | ' '
+                          and then Character'Pos (C.Text (M)) >= 32 and then Character'Pos (C.Text (M)) /= 127
+                        loop
+                           M := M + 1;
+                        end loop;
+                        if M <= Last and then C.Text (M) = '>' then
+                           declare
+                              L : Inline_Id;
+                              T : Inline_Id;
+                           begin
+                              New_Node (Link, 1, 0, L);
+                              New_Node (Text, J, M - 1, T);
+                              if L /= No_Inline and then T /= No_Inline then
+                                 C.Nodes (L).Dest_First := J;
+                                 C.Nodes (L).Dest_Last := M - 1;
+                                 C.Nodes (L).Autolink := True;
+                                 Append_Child (Root, L);
+                                 Append_Child (L, T);
+                              end if;
+                              I := M + 1;
+                              return;
+                           end;
+                        end if;
+                     end;
+                  end if;
+               end;
+            end if;
+            --  An email autolink.
+            declare
+               K : Positive := J;
+            begin
+               while K <= Last and then (Is_ASCII_Alphanumeric (C.Text (K))
+                                         or else C.Text (K) in '.' | '!' | '#' | '$' | '%' | '&' | ''' | '*' | '+' | '/'
+                                           | '=' | '?' | '^' | '_' | '`' | '{' | '|' | '}' | '~' | '-')
+               loop
+                  K := K + 1;
+               end loop;
+               if K > J and then K <= Last and then C.Text (K) = '@' then
+                  declare
+                     M     : Positive := K + 1;
+                     Good  : Boolean := True;
+                     Parts : Natural := 0;
+                  begin
+                     --  Labels of letters, digits and inner hyphens, at most
+                     --  63 long, joined by dots.
+                     loop
+                        declare
+                           S : constant Positive := M;
+                        begin
+                           while M <= Last and then (Is_ASCII_Alphanumeric (C.Text (M)) or else C.Text (M) = '-') loop
+                              M := M + 1;
+                           end loop;
+                           if M = S or else M - S > 63 or else C.Text (S) = '-' or else C.Text (M - 1) = '-' then
+                              Good := False;
+                              exit;
+                           end if;
+                           Parts := Parts + 1;
+                           exit when M > Last or else C.Text (M) /= '.';
+                           M := M + 1;
+                        end;
+                     end loop;
+                     if Good and then Parts >= 1 and then M <= Last and then C.Text (M) = '>' then
+                        declare
+                           L : Inline_Id;
+                           T : Inline_Id;
+                        begin
+                           New_Node (Link, 1, 0, L);
+                           New_Node (Text, J, M - 1, T);
+                           if L /= No_Inline and then T /= No_Inline then
+                              C.Nodes (L).Dest_First := J;
+                              C.Nodes (L).Dest_Last := M - 1;
+                              C.Nodes (L).Autolink := True;
+                              C.Nodes (L).Mail := True;
+                              Append_Child (Root, L);
+                              Append_Child (L, T);
+                           end if;
+                           I := M + 1;
+                           return;
+                        end;
+                     end if;
+                  end;
+               end if;
+            end;
+            --  Raw HTML.
+            declare
+               E : Natural := 0;
+            begin
+               if Tags.Starts_With (C.Text, I, Last, "<!-->") then
+                  E := I + 4;
+               elsif Tags.Starts_With (C.Text, I, Last, "<!--->") then
+                  E := I + 5;
+               elsif Tags.Starts_With (C.Text, I, Last, "<!--") then
+                  for K in I + 4 .. Last - 2 loop
+                     if C.Text (K .. K + 2) = "-->" then
+                        E := K + 2;
+                        exit;
+                     end if;
+                  end loop;
+               elsif Tags.Starts_With (C.Text, I, Last, "<?") then
+                  for K in I + 2 .. Last - 1 loop
+                     if C.Text (K .. K + 1) = "?>" then
+                        E := K + 1;
+                        exit;
+                     end if;
+                  end loop;
+               elsif Tags.Starts_With (C.Text, I, Last, "<![CDATA[") then
+                  for K in I + 9 .. Last - 2 loop
+                     if C.Text (K .. K + 2) = "]]>" then
+                        E := K + 2;
+                        exit;
+                     end if;
+                  end loop;
+               elsif J <= Last and then C.Text (J) = '!' and then J < Last and then Is_ASCII_Letter (C.Text (J + 1))
+               then
+                  for K in J + 2 .. Last loop
+                     if C.Text (K) = '>' then
+                        E := K;
+                        exit;
+                     end if;
+                  end loop;
+               elsif J <= Last and then C.Text (J) = '/' then
+                  E := Tags.Closing_Tag (C.Text, I, Last);
+               else
+                  E := Tags.Open_Tag (C.Text, I, Last);
+               end if;
+               if E > 0 then
+                  Add (Raw_HTML, I, E);
+                  I := E + 1;
+                  return;
+               end if;
+            end;
+            Add (Text, I, I);
+            I := I + 1;
+         end Angle;
+
+         procedure Line_Feed is
+            Spaces : Natural := 0;
+            L      : constant Inline_Id := C.Nodes (Root).Last_Child;
+         begin
+            while I - Spaces > First and then C.Text (I - Spaces - 1) = ' ' loop
+               Spaces := Spaces + 1;
+            end loop;
+            --  The spaces that end the line are not shown.
+            if L /= No_Inline and then C.Nodes (L).Kind = Text and then C.Nodes (L).Last = I - 1 then
+               C.Nodes (L).Last := Natural'Max (C.Nodes (L).First - 1, C.Nodes (L).Last - Spaces);
+            end if;
+            Add ((if Spaces >= 2 then Hard_Break else Soft_Break), I, I);
+            I := I + 1;
+            while I <= Last and then C.Text (I) = ' ' loop
+               I := I + 1;
+            end loop;
+         end Line_Feed;
+
+         function Special (Ch : Character) return Boolean
+         is (Ch in ASCII.LF | '\' | '`' | '*' | '_' | '[' | ']' | '!' | '&' | '<' | ASCII.NUL);
+
+      begin
+         Delim_Top := 0;
+         Delim_Used := 0;
+         Brack_Top := 0;
+         while I <= Last and then not Full loop
+            case C.Text (I) is
+               when ASCII.LF =>
+                  Line_Feed;
+               when '\' =>
+                  if I < Last and then C.Text (I + 1) = ASCII.LF then
+                     Add (Hard_Break, I, I);
+                     I := I + 2;
+                     while I <= Last and then C.Text (I) = ' ' loop
+                        I := I + 1;
+                     end loop;
+                  elsif I < Last and then Is_Escapable (C.Text (I + 1)) then
+                     Add (Text, I + 1, I + 1);
+                     I := I + 2;
+                  else
+                     Add (Text, I, I);
+                     I := I + 1;
+                  end if;
+               when '`' =>
+                  Backtick;
+               when '*' | '_' =>
+                  Delimiter_Run;
+               when '[' =>
+                  Open_Bracket (Image => False);
+               when '!' =>
+                  if I < Last and then C.Text (I + 1) = '[' then
+                     Open_Bracket (Image => True);
+                  else
+                     Add (Text, I, I);
+                     I := I + 1;
+                  end if;
+               when ']' =>
+                  Close_Bracket;
+               when '&' =>
+                  Ampersand;
+               when '<' =>
+                  Angle;
+               when ASCII.NUL =>
+                  Add_Char (Replacement);
+                  I := I + 1;
+               when others =>
+                  declare
+                     Start : constant Positive := I;
+                  begin
+                     while I <= Last and then not Special (C.Text (I)) loop
+                        I := I + 1;
+                     end loop;
+                     --  Spaces before a line feed are left for it to judge.
+                     Add (Text, Start, I - 1);
+                  end;
+            end case;
+         end loop;
+         Process_Emphasis (0);
+      end Parse;
+
+      ---------------------------------------------------------- copying
+
+      --  The block's lines into Text, without the spaces and tabs that
+      --  begin each and end the last, joined by line feeds.
+      procedure Copy (N : Node; First : out Positive; Last : out Natural) is
+      begin
+         First := C.Text_Used + 1;
+         for K in N.First_Line .. N.Last_Line loop
+            declare
+               L : constant Line := D.Lines (K);
+               F : Positive := L.First;
+            begin
+               while F <= L.Last and then Is_Space_Or_Tab (Source (F)) loop
+                  F := F + 1;
+               end loop;
+               if K > N.First_Line then
+                  if C.Text_Used >= C.Text'Last then
+                     Full := True;
+                     C.Result := Out_Of_Room;
+                     Last := C.Text_Used;
+                     return;
+                  end if;
+                  C.Text_Used := C.Text_Used + 1;
+                  C.Text (C.Text_Used) := ASCII.LF;
+               end if;
+               if L.Last >= F then
+                  if L.Last - F + 1 > C.Text'Last - C.Text_Used then
+                     Full := True;
+                     C.Result := Out_Of_Room;
+                     Last := C.Text_Used;
+                     return;
+                  end if;
+                  C.Text (C.Text_Used + 1 .. C.Text_Used + L.Last - F + 1) := Source (F .. L.Last);
+                  C.Text_Used := C.Text_Used + L.Last - F + 1;
+               end if;
+            end;
+         end loop;
+         Last := C.Text_Used;
+         while Last >= First and then C.Text (Last) in ' ' | ASCII.HT loop
+            Last := Last - 1;
+         end loop;
+      end Copy;
+
+      type Span is record
+         First : Positive := 1;
+         Last  : Natural := 0;
+      end record;
+      type Span_Array is array (Node_Id range <>) of Span;
+      Spans : Span_Array (1 .. D.Count);
+   begin
+      C.Count := 0;
+      C.Text_Used := 0;
+      C.Ref_Count := 0;
+      C.Labels_Used := 0;
+      C.Result := Read;
+      C.Root_Of := [others => No_Inline];
+      C.Hidden := [others => False];
+
+      --  First the text of every paragraph and heading, and the
+      --  definitions at the start of paragraphs (a link may use one that
+      --  comes after it).
+      for B in 1 .. D.Count loop
+         exit when Full;
+         if D.Nodes (B).Kind in Paragraph | Heading then
+            Copy (D.Nodes (B), Spans (B).First, Spans (B).Last);
+            if D.Nodes (B).Kind = Paragraph or else D.Nodes (B).Setext then
+               Definitions (Spans (B).First, Spans (B).Last);
+               if Spans (B).First > Spans (B).Last and then D.Nodes (B).Kind = Paragraph then
+                  C.Hidden (B) := True;
+               end if;
+            end if;
+         end if;
+      end loop;
+
+      --  Then their inlines.
+      for B in 1 .. D.Count loop
+         exit when Full;
+         if D.Nodes (B).Kind in Paragraph | Heading and then not C.Hidden (B) then
+            declare
+               Root : Inline_Id;
+            begin
+               New_Node (Container, 1, 0, Root);
+               exit when Root = No_Inline;
+               C.Root_Of (B) := Root;
+               Parse (Root, Spans (B).First, Spans (B).Last);
+            end;
+         end if;
+      end loop;
+   end Read;
+
+end Libellus.Inlines;

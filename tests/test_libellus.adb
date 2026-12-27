@@ -10,6 +10,7 @@ with Libellus.Classes;  use Libellus.Classes;
 with Libellus.Blocks;
 with Libellus.Entities;
 with Libellus.HTML;
+with Libellus.Inlines;
 with Libellus.HTML.Conformance;
 with Libellus.UTF8;
 
@@ -141,9 +142,13 @@ procedure Test_Libellus is
       D : Blocks.Document (Max_Nodes => Blocks.Node_Id (2 * Markdown'Length + 2),
                            Max_Lines => Blocks.Line_Id (Markdown'Length + 1));
       B : HTML.Buffer (Capacity => 16 * Markdown'Length + 256);
+      C : Inlines.Content (Inlines.Text_Room (Markdown), Inlines.Inline_Room (Markdown), D.Max_Nodes,
+                           Inlines.Reference_Room (Markdown), Inlines.Label_Room (Markdown),
+                           Inlines.Stack_Room (Markdown));
    begin
       Blocks.Parse (Markdown, D);
-      HTML.Conformance.Render_As_Spec (Markdown, D, B);
+      Inlines.Read (Markdown, D, C);
+      HTML.Conformance.Render_As_Spec (Markdown, D, C, B);
       return HTML.Output (B);
    end As_Spec;
 
@@ -152,9 +157,13 @@ procedure Test_Libellus is
       D : Blocks.Document (Max_Nodes => Blocks.Node_Id (2 * Markdown'Length + 2),
                            Max_Lines => Blocks.Line_Id (Markdown'Length + 1));
       B : HTML.Buffer (Capacity => 16 * Markdown'Length + 256);
+      C : Inlines.Content (Inlines.Text_Room (Markdown), Inlines.Inline_Room (Markdown), D.Max_Nodes,
+                           Inlines.Reference_Room (Markdown), Inlines.Label_Room (Markdown),
+                           Inlines.Stack_Room (Markdown));
    begin
       Blocks.Parse (Markdown, D);
-      HTML.Render (Markdown, D, B);
+      Inlines.Read (Markdown, D, C);
+      HTML.Render (Markdown, D, C, B);
       return HTML.Output (B);
    end Safely;
 
@@ -248,6 +257,21 @@ procedure Test_Libellus is
               "safety: an HTML block is written as text");
       Expect (As_Spec ("<div>x</div>" & ASCII.LF) = "<div>x</div>" & ASCII.LF,
               "safety: the conformance renderer alone passes it through");
+      Expect (Safely ("[a](javascript:alert(1))" & ASCII.LF) = "<p><a href="""">a</a></p>" & ASCII.LF,
+              "safety: a javascript: link goes nowhere");
+      Expect (Safely ("[a](JaVaScRiPt&#58;alert(1))" & ASCII.LF) = "<p><a href="""">a</a></p>" & ASCII.LF,
+              "safety: so does one hidden by case and a character reference");
+      Expect (Safely ("[a](vbscript:x) [b](file:///etc/passwd)" & ASCII.LF)
+              = "<p><a href="""">a</a> <a href="""">b</a></p>" & ASCII.LF,
+              "safety: vbscript: and file: links go nowhere");
+      Expect (Safely ("![a](data:text/html,x) ![b](data:image/png;base64,AA)" & ASCII.LF)
+              = "<p><img src="""" alt=""a"" /> <img src=""data:image/png;base64,AA"" alt=""b"" /></p>" & ASCII.LF,
+              "safety: data: only for pictures");
+      Expect (Safely ("a <b onclick=""x"">b</b>" & ASCII.LF)
+              = "<p>a &lt;b onclick=&quot;x&quot;&gt;b&lt;/b&gt;</p>" & ASCII.LF,
+              "safety: inline HTML is written as text");
+      Expect (Safely ("![<img src=x>](/p.png)" & ASCII.LF) = "<p><img src=""/p.png"" alt=""&lt;img src=x&gt;"" /></p>"
+              & ASCII.LF, "safety: HTML in an image's description stays text");
    end Test_Safety;
 
 begin

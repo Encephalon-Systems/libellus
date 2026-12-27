@@ -1,6 +1,7 @@
 --  A document as HTML. Always safe: raw HTML in the document is written as
 --  text (escaped), never as markup, and nothing in the output runs.
 with Libellus.Blocks;
+with Libellus.Inlines;
 
 package Libellus.HTML with SPARK_Mode is
 
@@ -16,7 +17,7 @@ package Libellus.HTML with SPARK_Mode is
    with Pre => B.Last <= B.Capacity;
 
    --  D, read from Source by Blocks.Parse, as HTML appended to Into.
-   procedure Render (Source : String; D : Blocks.Document; Into : in out Buffer)
+   procedure Render (Source : String; D : Blocks.Document; C : Inlines.Content; Into : in out Buffer)
    with Pre  => Into.Last <= Into.Capacity and then Blocks.Valid (D) and then Blocks.">=" (D.Count, 1),
         Post => Into.Last <= Into.Capacity;
 

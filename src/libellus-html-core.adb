@@ -1,10 +1,14 @@
 with Libellus.Classes; use Libellus.Classes;
+with Libellus.UTF8;
 
 package body Libellus.HTML.Core with SPARK_Mode is
 
    use Blocks;
+   use Inlines;
 
-   procedure Render (Source : String; D : Blocks.Document; Into : in out Buffer; Pass_Raw_HTML : Boolean) is
+   procedure Render (Source : String; D : Blocks.Document; C : Inlines.Content; Into : in out Buffer;
+                     Pass_Raw_HTML : Boolean)
+   is
 
       procedure Put (S : String)
       with Pre => Into.Last <= Into.Capacity, Post => Into.Last <= Into.Capacity
@@ -89,37 +93,250 @@ package body Libellus.HTML.Core with SPARK_Mode is
          end if;
       end Put_Line_Text;
 
-      --  A paragraph's or heading's text. (Stage 2: the lines without their
-      --  leading and trailing spaces and tabs, joined by line breaks and
-      --  escaped. Stage 3 reads the inlines.)
-      procedure Put_Inline_Text (N : Node)
+      --  The text of the inlines, from C.Text.
+      procedure Put_Text (First : Positive; Last : Natural; Line_Feed_As_Space : Boolean := False)
       with Pre => Into.Last <= Into.Capacity, Post => Into.Last <= Into.Capacity
       is
-         First_Out : Boolean := True;
       begin
-         for K in N.First_Line .. N.Last_Line loop
+         for I in First .. Last loop
             pragma Loop_Invariant (Into.Last <= Into.Capacity);
-            if K in D.Lines'Range then
-               declare
-                  L     : constant Line := D.Lines (K);
-                  First : Positive := L.First;
-                  Last  : Natural := L.Last;
-               begin
-                  while First <= Last and then First in Source'Range and then Is_Space_Or_Tab (Source (First)) loop
-                     First := First + 1;
-                  end loop;
-                  while Last >= First and then Last in Source'Range and then Is_Space_Or_Tab (Source (Last)) loop
-                     Last := Last - 1;
-                  end loop;
-                  if not First_Out then
-                     Put (ASCII.LF);
-                  end if;
-                  First_Out := False;
-                  Put_Escaped (First, Last);
-               end;
+            if I in C.Text'Range then
+               case C.Text (I) is
+                  when ASCII.NUL => Put (Character'Val (16#EF#) & Character'Val (16#BF#) & Character'Val (16#BD#));
+                  when ASCII.LF  => Put (if Line_Feed_As_Space then ' ' else ASCII.LF);
+                  when others    => Put_Escaped (C.Text (I));
+               end case;
             end if;
          end loop;
-      end Put_Inline_Text;
+      end Put_Text;
+
+      procedure Put_Code_Point (P : Code_Point)
+      with Pre => Into.Last <= Into.Capacity, Post => Into.Last <= Into.Capacity
+      is
+         S : String (1 .. 4) := [others => ' '];
+         N : constant Positive := UTF8.Encoded_Length (P);
+      begin
+         UTF8.Encode (P, S, 1);
+         if N = 1 then
+            Put_Escaped (S (1));
+         else
+            Put (S (1 .. N));
+         end if;
+      end Put_Code_Point;
+
+      --  A link's destination: its escapes and references read, emptied if
+      --  it is a scheme that could run or reach the machine (javascript:,
+      --  vbscript:, file:, data: but for some images), then percent-encoded
+      --  as cmark does and escaped.
+      procedure Put_URL (N : Inline)
+      with Pre => Into.Last <= Into.Capacity, Post => Into.Last <= Into.Capacity
+      is
+         Raw   : constant String :=
+           (if N.Dest_First in C.Text'Range and then N.Dest_Last <= C.Text'Last
+            then C.Text (N.Dest_First .. N.Dest_Last) else "");
+         Plain : String (1 .. 2 * Raw'Length + 8) := [others => ' '];
+         Last  : Natural;
+         Hex   : constant String := "0123456789ABCDEF";
+
+         function Lower (Ch : Character) return Character
+         is (if Ch in 'A' .. 'Z' then Character'Val (Character'Pos (Ch) + 32) else Ch);
+
+         function Begins (Prefix : String) return Boolean
+         is (Last >= Prefix'Length
+             and then (for all K in Prefix'Range => Lower (Plain (K - Prefix'First + 1)) = Prefix (K)));
+
+         function Is_Hex (Ch : Character) return Boolean is (Ch in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F');
+      begin
+         if N.Autolink then
+            Last := Raw'Length;
+            Plain (1 .. Last) := Raw;
+         else
+            Inlines.Unescape (Raw, Plain, Last);
+         end if;
+         if N.Mail then
+            Put ("mailto:");
+         end if;
+         if Begins ("javascript:") or else Begins ("vbscript:") or else Begins ("file:")
+           or else (Begins ("data:") and then not (Begins ("data:image/png") or else Begins ("data:image/gif")
+                                                   or else Begins ("data:image/jpeg")
+                                                   or else Begins ("data:image/webp")))
+         then
+            return;
+         end if;
+         declare
+            I : Positive := 1;
+         begin
+            while I <= Last loop
+               pragma Loop_Invariant (Into.Last <= Into.Capacity);
+               declare
+                  Ch : constant Character := Plain (I);
+               begin
+                  if Ch = '%' and then I + 2 <= Last and then Is_Hex (Plain (I + 1)) and then Is_Hex (Plain (I + 2))
+                  then
+                     Put (Plain (I .. I + 2));
+                     I := I + 3;
+                  else
+                     if Is_ASCII_Alphanumeric (Ch)
+                       or else Ch in ';' | '/' | '?' | ':' | '@' | '&' | '=' | '+' | '$' | ',' | '-' | '_' | '.'
+                                   | '!' | '~' | '*' | ''' | '(' | ')' | '#'
+                     then
+                        Put_Escaped (Ch);
+                     else
+                        Put ('%');
+                        Put (Hex (Character'Pos (Ch) / 16 + 1));
+                        Put (Hex (Character'Pos (Ch) mod 16 + 1));
+                     end if;
+                     I := I + 1;
+                  end if;
+               end;
+            end loop;
+         end;
+      end Put_URL;
+
+      procedure Put_Title (N : Inline)
+      with Pre => Into.Last <= Into.Capacity, Post => Into.Last <= Into.Capacity
+      is
+         Raw   : constant String :=
+           (if N.Title_First in C.Text'Range and then N.Title_Last <= C.Text'Last
+            then C.Text (N.Title_First .. N.Title_Last) else "");
+         Plain : String (1 .. 2 * Raw'Length + 8) := [others => ' '];
+         Last  : Natural;
+      begin
+         Inlines.Unescape (Raw, Plain, Last);
+         for K in 1 .. Last loop
+            pragma Loop_Invariant (Into.Last <= Into.Capacity);
+            Put_Escaped (Plain (K));
+         end loop;
+      end Put_Title;
+
+      --  A paragraph's or heading's inlines. Inside an image only their
+      --  text is written: it is the image's alt text.
+      procedure Put_Inlines (Block : Node_Id)
+      with Pre => Into.Last <= Into.Capacity, Post => Into.Last <= Into.Capacity
+      is
+         Root     : constant Inline_Id := (if Block in C.Root_Of'Range then C.Root_Of (Block) else No_Inline);
+         Cur      : Inline_Id;
+         Entering : Boolean := True;
+         Alt      : Natural := 0;   --  how many images we are inside
+      begin
+         if Root not in C.Nodes'Range then
+            return;
+         end if;
+         Cur := C.Nodes (Root).First_Child;
+         for Step in 1 .. 2 * Natural (C.Count) + 2 loop
+            pragma Loop_Invariant (Into.Last <= Into.Capacity);
+            exit when Cur not in C.Nodes'Range or else Cur = Root;
+            declare
+               N : constant Inline := C.Nodes (Cur);
+            begin
+               if Entering then
+                  case N.Kind is
+                     when Container =>
+                        null;
+                     when Text =>
+                        Put_Text (N.First, N.Last);
+                     when Char =>
+                        Put_Code_Point (N.One);
+                        if N.Two /= 0 then
+                           Put_Code_Point (N.Two);
+                        end if;
+                     when Soft_Break =>
+                        Put (ASCII.LF);
+                     when Hard_Break =>
+                        Put (if Alt > 0 then [1 => ASCII.LF] else "<br />" & ASCII.LF);
+                     when Code =>
+                        if Alt = 0 then
+                           Put ("<code>");
+                        end if;
+                        Put_Text (N.First, N.Last, Line_Feed_As_Space => True);
+                        if Alt = 0 then
+                           Put ("</code>");
+                        end if;
+                     when Emphasis =>
+                        if Alt = 0 then
+                           Put ("<em>");
+                        end if;
+                     when Strong =>
+                        if Alt = 0 then
+                           Put ("<strong>");
+                        end if;
+                     when Link =>
+                        if Alt = 0 then
+                           Put ("<a href=""");
+                           Put_URL (N);
+                           Put ("""");
+                           if N.Has_Title then
+                              Put (" title=""");
+                              Put_Title (N);
+                              Put ("""");
+                           end if;
+                           Put (">");
+                        end if;
+                     when Image =>
+                        if Alt = 0 then
+                           Put ("<img src=""");
+                           Put_URL (N);
+                           Put (""" alt=""");
+                        end if;
+                        Alt := Alt + 1;
+                     when Raw_HTML =>
+                        --  Safe output, and every alt text, write it as text.
+                        if Pass_Raw_HTML and then Alt = 0 then
+                           for I in N.First .. N.Last loop
+                              pragma Loop_Invariant (Into.Last <= Into.Capacity);
+                              if I in C.Text'Range then
+                                 Put (C.Text (I));
+                              end if;
+                           end loop;
+                        else
+                           Put_Text (N.First, N.Last);
+                        end if;
+                  end case;
+               else
+                  case N.Kind is
+                     when Emphasis =>
+                        if Alt = 0 then
+                           Put ("</em>");
+                        end if;
+                     when Strong =>
+                        if Alt = 0 then
+                           Put ("</strong>");
+                        end if;
+                     when Link =>
+                        if Alt = 0 then
+                           Put ("</a>");
+                        end if;
+                     when Image =>
+                        if Alt > 0 then
+                           Alt := Alt - 1;
+                        end if;
+                        if Alt = 0 then
+                           Put ("""");
+                           if N.Has_Title then
+                              Put (" title=""");
+                              Put_Title (N);
+                              Put ("""");
+                           end if;
+                           Put (" />");
+                        end if;
+                     when others =>
+                        null;
+                  end case;
+               end if;
+               if Entering and then N.First_Child /= No_Inline then
+                  Cur := N.First_Child;
+               elsif Entering and then N.Kind in Emphasis | Strong | Link | Image then
+                  Entering := False;   --  empty: leave it next
+               elsif N.Next /= No_Inline then
+                  Cur := N.Next;
+                  Entering := True;
+               else
+                  Cur := N.Parent;
+                  Entering := False;
+               end if;
+            end;
+         end loop;
+      end Put_Inlines;
 
       --  Whether a paragraph is shown without <p>: in a tight list's item.
       function In_Tight_Item (N : Node_Id) return Boolean is
@@ -167,7 +384,9 @@ package body Libellus.HTML.Core with SPARK_Mode is
                   Cr;
                end if;
             when Paragraph =>
-               if not In_Tight_Item (Id) then
+               if C.Hidden (Id) then
+                  null;   --  only link reference definitions
+               elsif not In_Tight_Item (Id) then
                   if Entering then
                      Cr;
                      Put ("<p>");
@@ -176,8 +395,8 @@ package body Libellus.HTML.Core with SPARK_Mode is
                      Cr;
                   end if;
                end if;
-               if Entering then
-                  Put_Inline_Text (N);
+               if Entering and then not C.Hidden (Id) then
+                  Put_Inlines (Id);
                end if;
             when Heading =>
                if Entering then
@@ -185,7 +404,7 @@ package body Libellus.HTML.Core with SPARK_Mode is
                   Put ("<h");
                   Put_Number (N.Level);
                   Put (">");
-                  Put_Inline_Text (N);
+                  Put_Inlines (Id);
                else
                   Put ("</h");
                   Put_Number (N.Level);
@@ -218,10 +437,20 @@ package body Libellus.HTML.Core with SPARK_Mode is
                      loop
                         Last := Last + 1;
                      end loop;
-                     if Last >= First then
-                        Put (" class=""language-");
-                        Put_Escaped (First, Last);
-                        Put ("""");
+                     if Last >= First and then First in Source'Range and then Last <= Source'Last then
+                        --  The info string's escapes and references are read.
+                        declare
+                           Plain : String (1 .. 2 * (Last - First + 1) + 8) := [others => ' '];
+                           P     : Natural;
+                        begin
+                           Inlines.Unescape (Source (First .. Last), Plain, P);
+                           Put (" class=""language-");
+                           for K in 1 .. P loop
+                              pragma Loop_Invariant (Into.Last <= Into.Capacity);
+                              Put_Escaped (Plain (K));
+                           end loop;
+                           Put ("""");
+                        end;
                      end if;
                   end;
                   Put (">");
