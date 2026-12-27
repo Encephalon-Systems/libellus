@@ -37,17 +37,22 @@ SPARK: stage 1 proved in full, and `Link_Syntax` and `Tags` with it. The
 block and inline parsers (`Blocks`, `Inlines`) and the renderer still need
 their loop variants, invariants and bounds.
 
-Next: the proofs, then Lector drawing inline formatting.
+Next: the rest of the proofs.
 
 ## Building and testing
 
 ```sh
-gprbuild -P tests/libellus_tests.gpr   # the library and its tests
-bin/test_libellus                      # from this folder; prints spec passes by section
-bin/test_libellus "Lists"              # and shows the failing examples of a section
-bin/test_libellus 317                  # or one example
+gprbuild -P tests/libellus_tests.gpr -XLIBELLUS_CONTRACTS=on   # the library and its tests
+t=bin/tests-contracts-on/test_libellus
+$t                                     # from this folder; prints spec passes by section
+$t "Lists"                             # and shows the failing examples of a section
+$t 317                                 # or one example
 gnatprove -P libellus.gpr --level=2    # the proofs (gnatprove 15 or 16)
 ```
+
+With `LIBELLUS_CONTRACTS=on` the contracts are also checked while the program
+runs. That is for the tests: many of them look at the whole document at every
+step. Without it (the default) only the language's own checks are made.
 
 `libellus.gpr` is the library alone (`src/`); the tests are a separate
 project so that nothing in the library can depend on them.
@@ -56,8 +61,18 @@ project so that nothing in the library can depend on them.
 
 *Lector* ("reader") shows a document in a window, drawn with
 [Tabula](https://github.com/Encephalon-Systems/tabula) from the blocks
-Libellus reads, not from HTML. Nothing in a document runs: raw HTML is shown
-as text. Inline formatting is not drawn yet: it is shown as written.
+Libellus reads, not from HTML. Emphasis, code, links, references and line
+breaks are drawn as such. Nothing in a document runs, opens or is fetched:
+raw HTML is shown as text, a picture as its description, and a link is only
+shown. With the pointer on a link, the status bar says where it leads.
+
+On the left are the Markdown documents (`.md`, `.markdown`) of the
+document's folder. Each folder has a button (▸) that opens it in place, its
+documents indented below, and closes it again (▾). A click opens a document
+or a folder; or Tab to the files, then Up and Down choose, Enter or Right
+opens, and Left closes a folder or goes to the one it is in. The first row
+goes up a folder. Ctrl+B hides the files or shows them again. Given a folder,
+Lector shows its README if it has one.
 
 ![Lector](lector/screen.png)
 
@@ -68,7 +83,8 @@ system's SDL3, FreeType and fontconfig.
 
 ```sh
 gprbuild -P lector/lector.gpr
-bin/lector FILE.md                         # the wheel, arrows, Page Up/Down, Home, End; Esc leaves
+lector/check.sh                            # draws documents made to be hard, without a display
+bin/lector FILE.md                         # or a FOLDER; the current one when none is named
 bin/lector FILE.md --shot OUT.ppm 900 1000 # drawn without a display, saved
 ```
 
