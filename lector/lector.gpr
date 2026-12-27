@@ -1,0 +1,24 @@
+--  Lector ("reader"), Libellus's viewer: a window that shows a CommonMark document, drawn with Tabula.
+--  Kept out of the library: libellus.gpr is SPARK and has no display, no
+--  SDL, no FreeType. Needs Tabula and Fenestra checked out beside Libellus
+--  (../tabula, ../fenestra) and the system's SDL3, FreeType and fontconfig.
+with "../libellus.gpr";
+with "../../tabula/tabula.gpr";
+
+project Lector is
+   for Source_Dirs use ("src");
+   for Object_Dir use "../obj/lector";
+   for Exec_Dir use "../bin";
+   for Create_Missing_Dirs use "True";
+   for Main use ("lector-main.adb");
+
+   package Builder is
+      for Executable ("lector-main.adb") use "lector";
+   end Builder;
+
+   package Compiler renames Libellus.Compiler;
+
+   package Binder is
+      for Default_Switches ("Ada") use ("-Es");
+   end Binder;
+end Lector;

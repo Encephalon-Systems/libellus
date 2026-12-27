@@ -52,6 +52,26 @@ gnatprove -P libellus.gpr --level=2    # the proofs (gnatprove 15 or 16)
 `libellus.gpr` is the library alone (`src/`); the tests are a separate
 project so that nothing in the library can depend on them.
 
+## Lector, the viewer
+
+*Lector* ("reader") shows a document in a window, drawn with
+[Tabula](https://github.com/Encephalon-Systems/tabula) from the blocks
+Libellus reads, not from HTML. Nothing in a document runs: raw HTML is shown
+as text. Until stage 3, inline formatting is shown as written.
+
+![Lector](lector/screen.png)
+
+It is its own project, `lector/lector.gpr`, so that the library
+(`libellus.gpr`) stays SPARK with no display code. It needs Tabula and
+Fenestra checked out beside Libellus (`../tabula`, `../fenestra`) and the
+system's SDL3, FreeType and fontconfig.
+
+```sh
+gprbuild -P lector/lector.gpr
+bin/lector FILE.md                         # the wheel, arrows, Page Up/Down, Home, End; Esc leaves
+bin/lector FILE.md --shot OUT.ppm 900 1000 # drawn without a display, saved
+```
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE). The spec's examples in `tests/spec/` are
