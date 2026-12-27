@@ -755,12 +755,13 @@ package body Libellus.Blocks with SPARK_Mode is
          --  nor does an item's own first, empty, line. Its ancestors are
          --  marked not blank.
          declare
-            C : Node renames D.Nodes (Container);
+            C : constant Node := D.Nodes (Container);
          begin
             if Blank and then C.Last_Child /= No_Node then
                D.Nodes (C.Last_Child).Last_Line_Blank := True;
             end if;
-            C.Last_Line_Blank := Blank and then C.Kind not in Block_Quote | Heading | Thematic_Break
+            D.Nodes (Container).Last_Line_Blank := Blank
+              and then C.Kind not in Block_Quote | Heading | Thematic_Break
               and then not (C.Kind = Code_Block and then C.Fenced)
               and then not (C.Kind = Item and then C.First_Child = No_Node and then C.Start_Line = Line_No);
          end;
