@@ -11,8 +11,8 @@ a reader should not let in.
 
 ## Status
 
-Stage 2 of 4, in progress on the `stage-2` branch: block structure. `main`
-holds stage 1, fully proved.
+Stage 2 of 4, in progress: block structure. Stage 1 is fully proved; stage 2
+works and is tested, and its proofs are under way.
 
 | Package | What it holds |
 |---|---|
