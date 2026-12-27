@@ -1,0 +1,185 @@
+--  Libellus's tests: the character-level packages, then the spec's examples
+--  (tests/spec/cases.dat). Run from the crate's folder. Exit status 1 on any
+--  failure.
+with Ada.Command_Line;
+with Ada.Directories;
+with Ada.Streams.Stream_IO;
+with Ada.Text_IO; use Ada.Text_IO;
+with Libellus;          use Libellus;
+with Libellus.Classes;  use Libellus.Classes;
+with Libellus.Entities;
+with Libellus.UTF8;
+
+procedure Test_Libellus is
+
+   Failures : Natural := 0;
+
+   procedure Expect (Ok : Boolean; What : String) is
+   begin
+      if Ok then
+         Put_Line ("ok   " & What);
+      else
+         Put_Line ("FAIL " & What);
+         Failures := Failures + 1;
+      end if;
+   end Expect;
+
+   function Bytes (Codes : String) return String is (Codes);
+
+   ------------------------------------------------------------------ UTF-8
+
+   procedure Decodes (S : String; C : Code_Point; Length : Positive; What : String) is
+      Got : Code_Point;
+      Len : Positive;
+   begin
+      UTF8.Decode (S, S'First, Got, Len);
+      Expect (Got = C and then Len = Length, "UTF-8: " & What);
+   end Decodes;
+
+   type Limits is array (1 .. 8) of Code_Point;
+
+   procedure Test_UTF8 is
+      Buf : String (1 .. 4) := [others => ' '];
+      Ok  : Boolean := True;
+   begin
+      Decodes ("a", 97, 1, "ASCII");
+      Decodes (Bytes ([Character'Val (16#C3#), Character'Val (16#A9#)]), 16#E9#, 2, "two bytes");
+      Decodes (Bytes ([Character'Val (16#E2#), Character'Val (16#82#), Character'Val (16#AC#)]), 16#20AC#, 3,
+               "three bytes");
+      Decodes (Bytes ([Character'Val (16#F0#), Character'Val (16#9F#), Character'Val (16#98#),
+                       Character'Val (16#80#)]), 16#1F600#, 4, "four bytes");
+      Decodes (Bytes ([Character'Val (16#80#)]), Replacement, 1, "a stray continuation byte");
+      Decodes (Bytes ([Character'Val (16#C0#), Character'Val (16#AF#)]), Replacement, 1, "an overlong form");
+      Decodes (Bytes ([Character'Val (16#ED#), Character'Val (16#A0#), Character'Val (16#80#)]), Replacement, 1,
+               "a surrogate");
+      Decodes (Bytes ([Character'Val (16#E2#), Character'Val (16#82#)]), Replacement, 1, "a truncated sequence");
+      Decodes (Bytes ([Character'Val (16#F4#), Character'Val (16#90#), Character'Val (16#80#),
+                       Character'Val (16#80#)]), Replacement, 1, "past U+10FFFF");
+      for C of Limits'(0, 16#7F#, 16#80#, 16#7FF#, 16#800#, 16#FFFF#, 16#10000#, 16#10FFFF#) loop
+         declare
+            Got : Code_Point;
+            Len : Positive;
+         begin
+            UTF8.Encode (C, Buf, 1);
+            UTF8.Decode (Buf (1 .. UTF8.Encoded_Length (C)), 1, Got, Len);
+            Ok := Ok and then Got = C and then Len = UTF8.Encoded_Length (C);
+         end;
+      end loop;
+      Expect (Ok, "UTF-8: encoding and decoding agree at every length's limits");
+      declare
+         S : constant String := "a" & [Character'Val (16#E2#), Character'Val (16#82#), Character'Val (16#AC#)] & "b";
+      begin
+         Expect (UTF8.Previous_Start (S, 5) = 2 and then UTF8.Previous_Start (S, 2) = 1
+                 and then UTF8.Previous_Start (S, 6) = 5,
+                 "UTF-8: the code point before a position");
+         Expect (UTF8.Previous_Start (S (2 .. 3), 4) = 3, "UTF-8: a cut sequence steps back one byte");
+      end;
+   end Test_UTF8;
+
+   ---------------------------------------------------------------- classes
+
+   procedure Test_Classes is
+   begin
+      Expect ((for all Ch of String'("!""#$%&'()*+,-./:;<=>?@[\]^_`{|}~") => Is_ASCII_Punctuation (Ch))
+              and then not Is_ASCII_Punctuation ('a') and then not Is_ASCII_Punctuation (' '),
+              "classes: ASCII punctuation");
+      --  The section sign (Po), the euro sign (Sc), the ideographic comma.
+      Expect (Is_Unicode_Punctuation (Character'Pos ('!')) and then Is_Unicode_Punctuation (16#A7#)
+              and then Is_Unicode_Punctuation (16#20AC#)
+              and then Is_Unicode_Punctuation (16#3001#)
+              and then not Is_Unicode_Punctuation (Character'Pos ('a'))
+              and then not Is_Unicode_Punctuation (16#E9#)
+              and then not Is_Unicode_Punctuation (16#10FFFF#),
+              "classes: Unicode punctuation (P and S)");
+      Expect (Is_Unicode_Whitespace (9) and then Is_Unicode_Whitespace (32) and then Is_Unicode_Whitespace (16#A0#)
+              and then Is_Unicode_Whitespace (16#3000#) and then not Is_Unicode_Whitespace (11)
+              and then not Is_Unicode_Whitespace (16#200B#),
+              "classes: Unicode whitespace (Zs, tab, LF, FF, CR)");
+   end Test_Classes;
+
+   --------------------------------------------------------------- entities
+
+   procedure Test_Entities is
+      One, Two : Code_Point;
+      Found    : Boolean;
+   begin
+      Entities.Lookup ("amp", One, Two, Found);
+      Expect (Found and then One = 38 and then Two = 0, "entities: amp");
+      Entities.Lookup ("ngE", One, Two, Found);
+      Expect (Found and then One = 16#2267# and then Two = 16#338#, "entities: ngE, two code points");
+      Entities.Lookup ("AElig", One, Two, Found);
+      Expect (Found and then One = 16#C6#, "entities: AElig, the first in order");
+      Entities.Lookup ("zwnj", One, Two, Found);
+      Expect (Found and then One = 16#200C#, "entities: zwnj, the last in order");
+      Entities.Lookup ("ThisIsNotDefined", One, Two, Found);
+      Expect (not Found, "entities: an unknown name");
+      Entities.Lookup ("AMP", One, Two, Found);
+      Expect (Found and then One = 38, "entities: names are case-sensitive (AMP is one of its own)");
+      Entities.Lookup ("", One, Two, Found);
+      Expect (not Found, "entities: the empty name");
+   end Test_Entities;
+
+   ------------------------------------------------------------ spec cases
+
+   function Read (Path : String) return String is
+      package SIO renames Ada.Streams.Stream_IO;
+      F : SIO.File_Type;
+      N : constant Natural := Natural (Ada.Directories.Size (Path));
+   begin
+      return S : String (1 .. N) do
+         SIO.Open (F, SIO.In_File, Path);
+         String'Read (SIO.Stream (F), S);
+         SIO.Close (F);
+      end return;
+   end Read;
+
+   procedure Test_Spec is
+      Data  : constant String := Read ("tests/spec/cases.dat");
+      I     : Positive := Data'First;
+      Count : Natural := 0;
+
+      --  The next field, up to Stop, from I; I moves past Stop.
+      function Field (Stop : Character) return String is
+         J : Positive := I;
+      begin
+         while Data (J) /= Stop loop
+            J := J + 1;
+         end loop;
+         return R : constant String := Data (I .. J - 1) do
+            I := J + 1;
+         end return;
+      end Field;
+   begin
+      while I <= Data'Last loop
+         declare
+            Example  : constant Positive := Positive'Value (Field (ASCII.HT));
+            Section  : constant String := Field (ASCII.HT);
+            MD_Bytes : constant Natural := Natural'Value (Field (ASCII.HT));
+            HT_Bytes : constant Natural := Natural'Value (Field (ASCII.LF));
+            Markdown : constant String := Data (I .. I + MD_Bytes - 1);
+            HTML     : constant String := Data (I + MD_Bytes .. I + MD_Bytes + HT_Bytes - 1);
+            pragma Unreferenced (Section, Markdown, HTML);
+         begin
+            I := I + MD_Bytes + HT_Bytes + 1;
+            Count := Count + 1;
+            if Example /= Count then
+               Expect (False, "spec: example" & Example'Image & " out of order");
+            end if;
+         end;
+      end loop;
+      Expect (Count = 652, "spec: all 652 examples of CommonMark 0.31.2 read");
+   end Test_Spec;
+
+begin
+   Test_UTF8;
+   Test_Classes;
+   Test_Entities;
+   Test_Spec;
+   New_Line;
+   if Failures = 0 then
+      Put_Line ("all passed");
+   else
+      Put_Line (Natural'Image (Failures) & " failed");
+      Ada.Command_Line.Set_Exit_Status (1);
+   end if;
+end Test_Libellus;

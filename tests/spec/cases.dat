@@ -1,0 +1,4580 @@
+1	Tabs	14	38
+	foo	baz		bim
+<pre><code>foo	baz		bim
+</code></pre>
+
+2	Tabs	16	38
+  	foo	baz		bim
+<pre><code>foo	baz		bim
+</code></pre>
+
+3	Tabs	18	35
+    a	a
+    ὐ	a
+<pre><code>a	a
+ὐ	a
+</code></pre>
+
+4	Tabs	14	44
+  - foo
+
+	bar
+<ul>
+<li>
+<p>foo</p>
+<p>bar</p>
+</li>
+</ul>
+
+5	Tabs	13	64
+- foo
+
+		bar
+<ul>
+<li>
+<p>foo</p>
+<pre><code>  bar
+</code></pre>
+</li>
+</ul>
+
+6	Tabs	7	58
+>		foo
+<blockquote>
+<pre><code>  foo
+</code></pre>
+</blockquote>
+
+7	Tabs	7	53
+-		foo
+<ul>
+<li>
+<pre><code>  foo
+</code></pre>
+</li>
+</ul>
+
+8	Tabs	13	33
+    foo
+	bar
+<pre><code>foo
+bar
+</code></pre>
+
+9	Tabs	24	74
+ - foo
+   - bar
+	 - baz
+<ul>
+<li>foo
+<ul>
+<li>bar
+<ul>
+<li>baz</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+10	Tabs	6	13
+#	Foo
+<h1>Foo</h1>
+
+11	Tabs	7	7
+*	*	*	
+<hr />
+
+12	Backslash escapes	65	55
+\!\"\#\$\%\&\'\(\)\*\+\,\-\.\/\:\;\<\=\>\?\@\[\\\]\^\_\`\{\|\}\~
+<p>!&quot;#$%&amp;'()*+,-./:;&lt;=&gt;?@[\]^_`{|}~</p>
+
+13	Backslash escapes	17	24
+\	\A\a\ \3\φ\«
+<p>\	\A\a\ \3\φ\«</p>
+
+14	Backslash escapes	175	193
+\*not emphasized*
+\<br/> not a tag
+\[not a link](/foo)
+\`not code`
+1\. not a list
+\* not a list
+\# not a heading
+\[foo]: /url "not a reference"
+\&ouml; not a character entity
+<p>*not emphasized*
+&lt;br/&gt; not a tag
+[not a link](/foo)
+`not code`
+1. not a list
+* not a list
+# not a heading
+[foo]: /url &quot;not a reference&quot;
+&amp;ouml; not a character entity</p>
+
+15	Backslash escapes	13	26
+\\*emphasis*
+<p>\<em>emphasis</em></p>
+
+16	Backslash escapes	9	21
+foo\
+bar
+<p>foo<br />
+bar</p>
+
+17	Backslash escapes	11	25
+`` \[\` ``
+<p><code>\[\`</code></p>
+
+18	Backslash escapes	9	30
+    \[\]
+<pre><code>\[\]
+</code></pre>
+
+19	Backslash escapes	13	30
+~~~
+\[\]
+~~~
+<pre><code>\[\]
+</code></pre>
+
+20	Backslash escapes	30	79
+<https://example.com?find=\*>
+<p><a href="https://example.com?find=%5C*">https://example.com?find=\*</a></p>
+
+21	Backslash escapes	19	19
+<a href="/bar\/)">
+<a href="/bar\/)">
+
+22	Backslash escapes	24	46
+[foo](/bar\* "ti\*tle")
+<p><a href="/bar*" title="ti*tle">foo</a></p>
+
+23	Backslash escapes	31	46
+[foo]
+
+[foo]: /bar\* "ti\*tle"
+<p><a href="/bar*" title="ti*tle">foo</a></p>
+
+24	Backslash escapes	21	54
+``` foo\+bar
+foo
+```
+<pre><code class="language-foo+bar">foo
+</code></pre>
+
+25	Entity and numeric character references	110	46
+&nbsp; &amp; &copy; &AElig; &Dcaron;
+&frac34; &HilbertSpace; &DifferentialD;
+&ClockwiseContourIntegral; &ngE;
+<p>  &amp; © Æ Ď
+¾ ℋ ⅆ
+∲ ≧̸</p>
+
+26	Entity and numeric character references	26	19
+&#35; &#1234; &#992; &#0;
+<p># Ӓ Ϡ �</p>
+
+27	Entity and numeric character references	23	22
+&#X22; &#XD06; &#xcab;
+<p>&quot; ആ ಫ</p>
+
+28	Entity and numeric character references	67	106
+&nbsp &x; &#; &#x;
+&#87654321;
+&#abcdef0;
+&ThisIsNotDefined; &hi?;
+<p>&amp;nbsp &amp;x; &amp;#; &amp;#x;
+&amp;#87654321;
+&amp;#abcdef0;
+&amp;ThisIsNotDefined; &amp;hi?;</p>
+
+29	Entity and numeric character references	6	17
+&copy
+<p>&amp;copy</p>
+
+30	Entity and numeric character references	15	26
+&MadeUpEntity;
+<p>&amp;MadeUpEntity;</p>
+
+31	Entity and numeric character references	29	29
+<a href="&ouml;&ouml;.html">
+<a href="&ouml;&ouml;.html">
+
+32	Entity and numeric character references	38	54
+[foo](/f&ouml;&ouml; "f&ouml;&ouml;")
+<p><a href="/f%C3%B6%C3%B6" title="föö">foo</a></p>
+
+33	Entity and numeric character references	45	54
+[foo]
+
+[foo]: /f&ouml;&ouml; "f&ouml;&ouml;"
+<p><a href="/f%C3%B6%C3%B6" title="föö">foo</a></p>
+
+34	Entity and numeric character references	26	52
+``` f&ouml;&ouml;
+foo
+```
+<pre><code class="language-föö">foo
+</code></pre>
+
+35	Entity and numeric character references	16	42
+`f&ouml;&ouml;`
+<p><code>f&amp;ouml;&amp;ouml;</code></p>
+
+36	Entity and numeric character references	19	48
+    f&ouml;f&ouml;
+<pre><code>f&amp;ouml;f&amp;ouml;
+</code></pre>
+
+37	Entity and numeric character references	20	26
+&#42;foo&#42;
+*foo*
+<p>*foo*
+<em>foo</em></p>
+
+38	Entity and numeric character references	17	37
+&#42; foo
+
+* foo
+<p>* foo</p>
+<ul>
+<li>foo</li>
+</ul>
+
+39	Entity and numeric character references	17	16
+foo&#10;&#10;bar
+<p>foo
+
+bar</p>
+
+40	Entity and numeric character references	8	12
+&#9;foo
+<p>	foo</p>
+
+41	Entity and numeric character references	25	32
+[a](url &quot;tit&quot;)
+<p>[a](url &quot;tit&quot;)</p>
+
+42	Precedence	14	39
+- `one
+- two`
+<ul>
+<li>`one</li>
+<li>two`</li>
+</ul>
+
+43	Thematic breaks	12	21
+***
+---
+___
+<hr />
+<hr />
+<hr />
+
+44	Thematic breaks	4	11
++++
+<p>+++</p>
+
+45	Thematic breaks	4	11
+===
+<p>===</p>
+
+46	Thematic breaks	9	16
+--
+**
+__
+<p>--
+**
+__</p>
+
+47	Thematic breaks	18	21
+ ***
+  ***
+   ***
+<hr />
+<hr />
+<hr />
+
+48	Thematic breaks	8	29
+    ***
+<pre><code>***
+</code></pre>
+
+49	Thematic breaks	12	15
+Foo
+    ***
+<p>Foo
+***</p>
+
+50	Thematic breaks	38	7
+_____________________________________
+<hr />
+
+51	Thematic breaks	7	7
+ - - -
+<hr />
+
+52	Thematic breaks	20	7
+ **  * ** * ** * **
+<hr />
+
+53	Thematic breaks	22	7
+-     -      -      -
+<hr />
+
+54	Thematic breaks	12	7
+- - - -    
+<hr />
+
+55	Thematic breaks	28	47
+_ _ _ _ a
+
+a------
+
+---a---
+<p>_ _ _ _ a</p>
+<p>a------</p>
+<p>---a---</p>
+
+56	Thematic breaks	5	18
+ *-*
+<p><em>-</em></p>
+
+57	Thematic breaks	16	55
+- foo
+***
+- bar
+<ul>
+<li>foo</li>
+</ul>
+<hr />
+<ul>
+<li>bar</li>
+</ul>
+
+58	Thematic breaks	12	29
+Foo
+***
+bar
+<p>Foo</p>
+<hr />
+<p>bar</p>
+
+59	Thematic breaks	12	24
+Foo
+---
+bar
+<h2>Foo</h2>
+<p>bar</p>
+
+60	Thematic breaks	18	55
+* Foo
+* * *
+* Bar
+<ul>
+<li>Foo</li>
+</ul>
+<hr />
+<ul>
+<li>Bar</li>
+</ul>
+
+61	Thematic breaks	14	42
+- Foo
+- * * *
+<ul>
+<li>Foo</li>
+<li>
+<hr />
+</li>
+</ul>
+
+62	ATX headings	51	78
+# foo
+## foo
+### foo
+#### foo
+##### foo
+###### foo
+<h1>foo</h1>
+<h2>foo</h2>
+<h3>foo</h3>
+<h4>foo</h4>
+<h5>foo</h5>
+<h6>foo</h6>
+
+63	ATX headings	12	19
+####### foo
+<p>####### foo</p>
+
+64	ATX headings	18	31
+#5 bolt
+
+#hashtag
+<p>#5 bolt</p>
+<p>#hashtag</p>
+
+65	ATX headings	8	14
+\## foo
+<p>## foo</p>
+
+66	ATX headings	20	32
+# foo *bar* \*baz\*
+<h1>foo <em>bar</em> *baz*</h1>
+
+67	ATX headings	44	13
+#                  foo                     
+<h1>foo</h1>
+
+68	ATX headings	27	39
+ ### foo
+  ## foo
+   # foo
+<h3>foo</h3>
+<h2>foo</h2>
+<h1>foo</h1>
+
+69	ATX headings	10	31
+    # foo
+<pre><code># foo
+</code></pre>
+
+70	ATX headings	14	17
+foo
+    # bar
+<p>foo
+# bar</p>
+
+71	ATX headings	29	26
+## foo ##
+  ###   bar    ###
+<h2>foo</h2>
+<h3>bar</h3>
+
+72	ATX headings	54	26
+# foo ##################################
+##### foo ##
+<h1>foo</h1>
+<h5>foo</h5>
+
+73	ATX headings	17	13
+### foo ###     
+<h3>foo</h3>
+
+74	ATX headings	14	19
+### foo ### b
+<h3>foo ### b</h3>
+
+75	ATX headings	7	14
+# foo#
+<h1>foo#</h1>
+
+76	ATX headings	34	49
+### foo \###
+## foo #\##
+# foo \#
+<h3>foo ###</h3>
+<h2>foo ###</h2>
+<h1>foo #</h1>
+
+77	ATX headings	17	27
+****
+## foo
+****
+<hr />
+<h2>foo</h2>
+<hr />
+
+78	ATX headings	22	43
+Foo bar
+# baz
+Bar foo
+<p>Foo bar</p>
+<h1>baz</h1>
+<p>Bar foo</p>
+
+79	ATX headings	14	30
+## 
+#
+### ###
+<h2></h2>
+<h1></h1>
+<h3></h3>
+
+80	Setext headings	41	52
+Foo *bar*
+=========
+
+Foo *bar*
+---------
+<h1>Foo <em>bar</em></h1>
+<h2>Foo <em>bar</em></h2>
+
+81	Setext headings	19	30
+Foo *bar
+baz*
+====
+<h1>Foo <em>bar
+baz</em></h1>
+
+82	Setext headings	22	30
+  Foo *bar
+baz*	
+====
+<h1>Foo <em>bar
+baz</em></h1>
+
+83	Setext headings	37	26
+Foo
+-------------------------
+
+Foo
+=
+<h2>Foo</h2>
+<h1>Foo</h1>
+
+84	Setext headings	37	39
+   Foo
+---
+
+  Foo
+-----
+
+  Foo
+  ===
+<h2>Foo</h2>
+<h2>Foo</h2>
+<h1>Foo</h1>
+
+85	Setext headings	29	45
+    Foo
+    ---
+
+    Foo
+---
+<pre><code>Foo
+---
+
+Foo
+</code></pre>
+<hr />
+
+86	Setext headings	18	13
+Foo
+   ----      
+<h2>Foo</h2>
+
+87	Setext headings	12	15
+Foo
+    ---
+<p>Foo
+---</p>
+
+88	Setext headings	19	33
+Foo
+= =
+
+Foo
+--- -
+<p>Foo
+= =</p>
+<p>Foo</p>
+<hr />
+
+89	Setext headings	12	13
+Foo  
+-----
+<h2>Foo</h2>
+
+90	Setext headings	10	14
+Foo\
+----
+<h2>Foo\</h2>
+
+91	Setext headings	46	84
+`Foo
+----
+`
+
+<a title="a lot
+---
+of dashes"/>
+<h2>`Foo</h2>
+<p>`</p>
+<h2>&lt;a title=&quot;a lot</h2>
+<p>of dashes&quot;/&gt;</p>
+
+92	Setext headings	10	45
+> Foo
+---
+<blockquote>
+<p>Foo</p>
+</blockquote>
+<hr />
+
+93	Setext headings	14	46
+> foo
+bar
+===
+<blockquote>
+<p>foo
+bar
+===</p>
+</blockquote>
+
+94	Setext headings	10	31
+- Foo
+---
+<ul>
+<li>Foo</li>
+</ul>
+<hr />
+
+95	Setext headings	12	17
+Foo
+Bar
+---
+<h2>Foo
+Bar</h2>
+
+96	Setext headings	24	44
+---
+Foo
+---
+Bar
+---
+Baz
+<hr />
+<h2>Foo</h2>
+<h2>Bar</h2>
+<p>Baz</p>
+
+97	Setext headings	6	12
+
+====
+<p>====</p>
+
+98	Setext headings	8	14
+---
+---
+<hr />
+<hr />
+
+99	Setext headings	12	31
+- foo
+-----
+<ul>
+<li>foo</li>
+</ul>
+<hr />
+
+100	Setext headings	12	36
+    foo
+---
+<pre><code>foo
+</code></pre>
+<hr />
+
+101	Setext headings	12	45
+> foo
+-----
+<blockquote>
+<p>foo</p>
+</blockquote>
+<hr />
+
+102	Setext headings	14	18
+\> foo
+------
+<h2>&gt; foo</h2>
+
+103	Setext headings	17	35
+Foo
+
+bar
+---
+baz
+<p>Foo</p>
+<h2>bar</h2>
+<p>baz</p>
+
+104	Setext headings	18	33
+Foo
+bar
+
+---
+
+baz
+<p>Foo
+bar</p>
+<hr />
+<p>baz</p>
+
+105	Setext headings	18	33
+Foo
+bar
+* * *
+baz
+<p>Foo
+bar</p>
+<hr />
+<p>baz</p>
+
+106	Setext headings	17	23
+Foo
+bar
+\---
+baz
+<p>Foo
+bar
+---
+baz</p>
+
+107	Indented code blocks	39	56
+    a simple
+      indented code block
+<pre><code>a simple
+  indented code block
+</code></pre>
+
+108	Indented code blocks	17	44
+  - foo
+
+    bar
+<ul>
+<li>
+<p>foo</p>
+<p>bar</p>
+</li>
+</ul>
+
+109	Indented code blocks	19	57
+1.  foo
+
+    - bar
+<ol>
+<li>
+<p>foo</p>
+<ul>
+<li>bar</li>
+</ul>
+</li>
+</ol>
+
+110	Indented code blocks	29	48
+    <a/>
+    *hi*
+
+    - one
+<pre><code>&lt;a/&gt;
+*hi*
+
+- one
+</code></pre>
+
+111	Indented code blocks	41	50
+    chunk1
+
+    chunk2
+  
+ 
+ 
+    chunk3
+<pre><code>chunk1
+
+chunk2
+
+
+
+chunk3
+</code></pre>
+
+112	Indented code blocks	31	44
+    chunk1
+      
+      chunk2
+<pre><code>chunk1
+  
+  chunk2
+</code></pre>
+
+113	Indented code blocks	13	15
+Foo
+    bar
+
+<p>Foo
+bar</p>
+
+114	Indented code blocks	12	40
+    foo
+bar
+<pre><code>foo
+</code></pre>
+<p>bar</p>
+
+115	Indented code blocks	46	99
+# Heading
+    foo
+Heading
+------
+    foo
+----
+<h1>Heading</h1>
+<pre><code>foo
+</code></pre>
+<h2>Heading</h2>
+<pre><code>foo
+</code></pre>
+<hr />
+
+116	Indented code blocks	20	37
+        foo
+    bar
+<pre><code>    foo
+bar
+</code></pre>
+
+117	Indented code blocks	20	29
+
+    
+    foo
+    
+
+<pre><code>foo
+</code></pre>
+
+118	Indented code blocks	10	31
+    foo  
+<pre><code>foo  
+</code></pre>
+
+119	Fenced code blocks	13	36
+```
+<
+ >
+```
+<pre><code>&lt;
+ &gt;
+</code></pre>
+
+120	Fenced code blocks	13	36
+~~~
+<
+ >
+~~~
+<pre><code>&lt;
+ &gt;
+</code></pre>
+
+121	Fenced code blocks	10	24
+``
+foo
+``
+<p><code>foo</code></p>
+
+122	Fenced code blocks	16	33
+```
+aaa
+~~~
+```
+<pre><code>aaa
+~~~
+</code></pre>
+
+123	Fenced code blocks	16	33
+~~~
+aaa
+```
+~~~
+<pre><code>aaa
+```
+</code></pre>
+
+124	Fenced code blocks	20	33
+````
+aaa
+```
+``````
+<pre><code>aaa
+```
+</code></pre>
+
+125	Fenced code blocks	18	33
+~~~~
+aaa
+~~~
+~~~~
+<pre><code>aaa
+~~~
+</code></pre>
+
+126	Fenced code blocks	4	25
+```
+<pre><code></code></pre>
+
+127	Fenced code blocks	15	34
+`````
+
+```
+aaa
+<pre><code>
+```
+aaa
+</code></pre>
+
+128	Fenced code blocks	17	67
+> ```
+> aaa
+
+bbb
+<blockquote>
+<pre><code>aaa
+</code></pre>
+</blockquote>
+<p>bbb</p>
+
+129	Fenced code blocks	12	29
+```
+
+  
+```
+<pre><code>
+  
+</code></pre>
+
+130	Fenced code blocks	8	25
+```
+```
+<pre><code></code></pre>
+
+131	Fenced code blocks	18	33
+ ```
+ aaa
+aaa
+```
+<pre><code>aaa
+aaa
+</code></pre>
+
+132	Fenced code blocks	26	37
+  ```
+aaa
+  aaa
+aaa
+  ```
+<pre><code>aaa
+aaa
+aaa
+</code></pre>
+
+133	Fenced code blocks	35	38
+   ```
+   aaa
+    aaa
+  aaa
+   ```
+<pre><code>aaa
+ aaa
+aaa
+</code></pre>
+
+134	Fenced code blocks	24	37
+    ```
+    aaa
+    ```
+<pre><code>```
+aaa
+```
+</code></pre>
+
+135	Fenced code blocks	14	29
+```
+aaa
+  ```
+<pre><code>aaa
+</code></pre>
+
+136	Fenced code blocks	17	29
+   ```
+aaa
+  ```
+<pre><code>aaa
+</code></pre>
+
+137	Fenced code blocks	16	37
+```
+aaa
+    ```
+<pre><code>aaa
+    ```
+</code></pre>
+
+138	Fenced code blocks	12	26
+``` ```
+aaa
+<p><code> </code>
+aaa</p>
+
+139	Fenced code blocks	18	36
+~~~~~~
+aaa
+~~~ ~~
+<pre><code>aaa
+~~~ ~~
+</code></pre>
+
+140	Fenced code blocks	20	51
+foo
+```
+bar
+```
+baz
+<p>foo</p>
+<pre><code>bar
+</code></pre>
+<p>baz</p>
+
+141	Fenced code blocks	26	55
+foo
+---
+~~~
+bar
+~~~
+# baz
+<h2>foo</h2>
+<pre><code>bar
+</code></pre>
+<h1>baz</h1>
+
+142	Fenced code blocks	38	73
+```ruby
+def foo(x)
+  return 3
+end
+```
+<pre><code class="language-ruby">def foo(x)
+  return 3
+end
+</code></pre>
+
+143	Fenced code blocks	65	73
+~~~~    ruby startline=3 $%@#$
+def foo(x)
+  return 3
+end
+~~~~~~~
+<pre><code class="language-ruby">def foo(x)
+  return 3
+end
+</code></pre>
+
+144	Fenced code blocks	11	44
+````;
+````
+<pre><code class="language-;"></code></pre>
+
+145	Fenced code blocks	15	27
+``` aa ```
+foo
+<p><code>aa</code>
+foo</p>
+
+146	Fenced code blocks	23	49
+~~~ aa ``` ~~~
+foo
+~~~
+<pre><code class="language-aa">foo
+</code></pre>
+
+147	Fenced code blocks	16	33
+```
+``` aaa
+```
+<pre><code>``` aaa
+</code></pre>
+
+148	HTML blocks	69	82
+<table><tr><td>
+<pre>
+**Hello**,
+
+_world_.
+</pre>
+</td></tr></table>
+<table><tr><td>
+<pre>
+**Hello**,
+<p><em>world</em>.
+</pre></p>
+</td></tr></table>
+
+149	HTML blocks	72	78
+<table>
+  <tr>
+    <td>
+           hi
+    </td>
+  </tr>
+</table>
+
+okay.
+<table>
+  <tr>
+    <td>
+           hi
+    </td>
+  </tr>
+</table>
+<p>okay.</p>
+
+150	HTML blocks	35	35
+ <div>
+  *hello*
+         <foo><a>
+ <div>
+  *hello*
+         <foo><a>
+
+151	HTML blocks	13	13
+</div>
+*foo*
+</div>
+*foo*
+
+152	HTML blocks	38	50
+<DIV CLASS="foo">
+
+*Markdown*
+
+</DIV>
+<DIV CLASS="foo">
+<p><em>Markdown</em></p>
+</DIV>
+
+153	HTML blocks	36	36
+<div id="foo"
+  class="bar">
+</div>
+<div id="foo"
+  class="bar">
+</div>
+
+154	HTML blocks	40	40
+<div id="foo" class="bar
+  baz">
+</div>
+<div id="foo" class="bar
+  baz">
+</div>
+
+155	HTML blocks	19	32
+<div>
+*foo*
+
+*bar*
+<div>
+*foo*
+<p><em>bar</em></p>
+
+156	HTML blocks	19	19
+<div id="foo"
+*hi*
+<div id="foo"
+*hi*
+
+157	HTML blocks	15	15
+<div class
+foo
+<div class
+foo
+
+158	HTML blocks	25	25
+<div *???-&&&-<---
+*foo*
+<div *???-&&&-<---
+*foo*
+
+159	HTML blocks	35	35
+<div><a href="bar">*foo*</a></div>
+<div><a href="bar">*foo*</a></div>
+
+160	HTML blocks	39	39
+<table><tr><td>
+foo
+</td></tr></table>
+<table><tr><td>
+foo
+</td></tr></table>
+
+161	HTML blocks	34	34
+<div></div>
+``` c
+int x = 33;
+```
+<div></div>
+``` c
+int x = 33;
+```
+
+162	HTML blocks	26	26
+<a href="foo">
+*bar*
+</a>
+<a href="foo">
+*bar*
+</a>
+
+163	HTML blocks	27	27
+<Warning>
+*bar*
+</Warning>
+<Warning>
+*bar*
+</Warning>
+
+164	HTML blocks	27	27
+<i class="foo">
+*bar*
+</i>
+<i class="foo">
+*bar*
+</i>
+
+165	HTML blocks	13	13
+</ins>
+*bar*
+</ins>
+*bar*
+
+166	HTML blocks	19	19
+<del>
+*foo*
+</del>
+<del>
+*foo*
+</del>
+
+167	HTML blocks	21	33
+<del>
+
+*foo*
+
+</del>
+<del>
+<p><em>foo</em></p>
+</del>
+
+168	HTML blocks	17	31
+<del>*foo*</del>
+<p><del><em>foo</em></del></p>
+
+169	HTML blocks	120	127
+<pre language="haskell"><code>
+import Text.HTML.TagSoup
+
+main :: IO ()
+main = print $ parseTags tags
+</code></pre>
+okay
+<pre language="haskell"><code>
+import Text.HTML.TagSoup
+
+main :: IO ()
+main = print $ parseTags tags
+</code></pre>
+<p>okay</p>
+
+170	HTML blocks	135	142
+<script type="text/javascript">
+// JavaScript example
+
+document.getElementById("demo").innerHTML = "Hello JavaScript!";
+</script>
+okay
+<script type="text/javascript">
+// JavaScript example
+
+document.getElementById("demo").innerHTML = "Hello JavaScript!";
+</script>
+<p>okay</p>
+
+171	HTML blocks	38	38
+<textarea>
+
+*foo*
+
+_bar_
+
+</textarea>
+<textarea>
+
+*foo*
+
+_bar_
+
+</textarea>
+
+172	HTML blocks	73	80
+<style
+  type="text/css">
+h1 {color:red;}
+
+p {color:blue;}
+</style>
+okay
+<style
+  type="text/css">
+h1 {color:red;}
+
+p {color:blue;}
+</style>
+<p>okay</p>
+
+173	HTML blocks	31	31
+<style
+  type="text/css">
+
+foo
+<style
+  type="text/css">
+
+foo
+
+174	HTML blocks	19	48
+> <div>
+> foo
+
+bar
+<blockquote>
+<div>
+foo
+</blockquote>
+<p>bar</p>
+
+175	HTML blocks	14	41
+- <div>
+- foo
+<ul>
+<li>
+<div>
+</li>
+<li>foo</li>
+</ul>
+
+176	HTML blocks	35	49
+<style>p{color:red;}</style>
+*foo*
+<style>p{color:red;}</style>
+<p><em>foo</em></p>
+
+177	HTML blocks	24	38
+<!-- foo -->*bar*
+*baz*
+<!-- foo -->*bar*
+<p><em>baz</em></p>
+
+178	HTML blocks	31	31
+<script>
+foo
+</script>1. *bar*
+<script>
+foo
+</script>1. *bar*
+
+179	HTML blocks	30	37
+<!-- Foo
+
+bar
+   baz -->
+okay
+<!-- Foo
+
+bar
+   baz -->
+<p>okay</p>
+
+180	HTML blocks	28	35
+<?php
+
+  echo '>';
+
+?>
+okay
+<?php
+
+  echo '>';
+
+?>
+<p>okay</p>
+
+181	HTML blocks	16	16
+<!DOCTYPE html>
+<!DOCTYPE html>
+
+182	HTML blocks	119	126
+<![CDATA[
+function matchwo(a,b)
+{
+  if (a < b && a < 0) then {
+    return 1;
+
+  } else {
+
+    return 0;
+  }
+}
+]]>
+okay
+<![CDATA[
+function matchwo(a,b)
+{
+  if (a < b && a < 0) then {
+    return 1;
+
+  } else {
+
+    return 0;
+  }
+}
+]]>
+<p>okay</p>
+
+183	HTML blocks	33	59
+  <!-- foo -->
+
+    <!-- foo -->
+  <!-- foo -->
+<pre><code>&lt;!-- foo --&gt;
+</code></pre>
+
+184	HTML blocks	19	45
+  <div>
+
+    <div>
+  <div>
+<pre><code>&lt;div&gt;
+</code></pre>
+
+185	HTML blocks	21	28
+Foo
+<div>
+bar
+</div>
+<p>Foo</p>
+<div>
+bar
+</div>
+
+186	HTML blocks	23	23
+<div>
+bar
+</div>
+*foo*
+<div>
+bar
+</div>
+*foo*
+
+187	HTML blocks	23	30
+Foo
+<a href="bar">
+baz
+<p>Foo
+<a href="bar">
+baz</p>
+
+188	HTML blocks	34	46
+<div>
+
+*Emphasized* text.
+
+</div>
+<div>
+<p><em>Emphasized</em> text.</p>
+</div>
+
+189	HTML blocks	32	32
+<div>
+*Emphasized* text.
+</div>
+<div>
+*Emphasized* text.
+</div>
+
+190	HTML blocks	46	42
+<table>
+
+<tr>
+
+<td>
+Hi
+</td>
+
+</tr>
+
+</table>
+<table>
+<tr>
+<td>
+Hi
+</td>
+</tr>
+</table>
+
+191	HTML blocks	64	85
+<table>
+
+  <tr>
+
+    <td>
+      Hi
+    </td>
+
+  </tr>
+
+</table>
+<table>
+  <tr>
+<pre><code>&lt;td&gt;
+  Hi
+&lt;/td&gt;
+</code></pre>
+  </tr>
+</table>
+
+192	Link reference definitions	27	44
+[foo]: /url "title"
+
+[foo]
+<p><a href="/url" title="title">foo</a></p>
+
+193	Link reference definitions	56	48
+   [foo]: 
+      /url  
+           'the title'  
+
+[foo]
+<p><a href="/url" title="the title">foo</a></p>
+
+194	Link reference definitions	56	67
+[Foo*bar\]]:my_(url) 'title (with parens)'
+
+[Foo*bar\]]
+<p><a href="my_(url)" title="title (with parens)">Foo*bar]</a></p>
+
+195	Link reference definitions	39	52
+[Foo bar]:
+<my url>
+'title'
+
+[Foo bar]
+<p><a href="my%20url" title="title">Foo bar</a></p>
+
+196	Link reference definitions	41	58
+[foo]: /url '
+title
+line1
+line2
+'
+
+[foo]
+<p><a href="/url" title="
+title
+line1
+line2
+">foo</a></p>
+
+197	Link reference definitions	44	63
+[foo]: /url 'title
+
+with blank line'
+
+[foo]
+<p>[foo]: /url 'title</p>
+<p>with blank line'</p>
+<p>[foo]</p>
+
+198	Link reference definitions	19	30
+[foo]:
+/url
+
+[foo]
+<p><a href="/url">foo</a></p>
+
+199	Link reference definitions	14	27
+[foo]:
+
+[foo]
+<p>[foo]:</p>
+<p>[foo]</p>
+
+200	Link reference definitions	17	26
+[foo]: <>
+
+[foo]
+<p><a href="">foo</a></p>
+
+201	Link reference definitions	25	38
+[foo]: <bar>(baz)
+
+[foo]
+<p>[foo]: <bar>(baz)</p>
+<p>[foo]</p>
+
+202	Link reference definitions	43	65
+[foo]: /url\bar\*baz "foo\"bar\baz"
+
+[foo]
+<p><a href="/url%5Cbar*baz" title="foo&quot;bar\baz">foo</a></p>
+
+203	Link reference definitions	18	29
+[foo]
+
+[foo]: url
+<p><a href="url">foo</a></p>
+
+204	Link reference definitions	34	31
+[foo]
+
+[foo]: first
+[foo]: second
+<p><a href="first">foo</a></p>
+
+205	Link reference definitions	19	30
+[FOO]: /url
+
+[Foo]
+<p><a href="/url">Foo</a></p>
+
+206	Link reference definitions	28	48
+[ΑΓΩ]: /φου
+
+[αγω]
+<p><a href="/%CF%86%CE%BF%CF%85">αγω</a></p>
+
+207	Link reference definitions	12	0
+[foo]: /url
+
+208	Link reference definitions	18	11
+[
+foo
+]: /url
+bar
+<p>bar</p>
+
+209	Link reference definitions	23	40
+[foo]: /url "title" ok
+<p>[foo]: /url &quot;title&quot; ok</p>
+
+210	Link reference definitions	23	28
+[foo]: /url
+"title" ok
+<p>&quot;title&quot; ok</p>
+
+211	Link reference definitions	31	68
+    [foo]: /url "title"
+
+[foo]
+<pre><code>[foo]: /url &quot;title&quot;
+</code></pre>
+<p>[foo]</p>
+
+212	Link reference definitions	27	50
+```
+[foo]: /url
+```
+
+[foo]
+<pre><code>[foo]: /url
+</code></pre>
+<p>[foo]</p>
+
+213	Link reference definitions	23	36
+Foo
+[bar]: /baz
+
+[bar]
+<p>Foo
+[bar]: /baz</p>
+<p>[bar]</p>
+
+214	Link reference definitions	26	70
+# [Foo]
+[foo]: /url
+> bar
+<h1><a href="/url">Foo</a></h1>
+<blockquote>
+<p>bar</p>
+</blockquote>
+
+215	Link reference definitions	26	43
+[foo]: /url
+bar
+===
+[foo]
+<h1>bar</h1>
+<p><a href="/url">foo</a></p>
+
+216	Link reference definitions	22	34
+[foo]: /url
+===
+[foo]
+<p>===
+<a href="/url">foo</a></p>
+
+217	Link reference definitions	83	114
+[foo]: /foo-url "foo"
+[bar]: /bar-url
+  "bar"
+[baz]: /baz-url
+
+[foo],
+[bar],
+[baz]
+<p><a href="/foo-url" title="foo">foo</a>,
+<a href="/bar-url" title="bar">bar</a>,
+<a href="/baz-url">baz</a></p>
+
+218	Link reference definitions	21	57
+[foo]
+
+> [foo]: /url
+<p><a href="/url">foo</a></p>
+<blockquote>
+</blockquote>
+
+219	Paragraphs	9	22
+aaa
+
+bbb
+<p>aaa</p>
+<p>bbb</p>
+
+220	Paragraphs	17	30
+aaa
+bbb
+
+ccc
+ddd
+<p>aaa
+bbb</p>
+<p>ccc
+ddd</p>
+
+221	Paragraphs	10	22
+aaa
+
+
+bbb
+<p>aaa</p>
+<p>bbb</p>
+
+222	Paragraphs	11	15
+  aaa
+ bbb
+<p>aaa
+bbb</p>
+
+223	Paragraphs	64	19
+aaa
+             bbb
+                                       ccc
+<p>aaa
+bbb
+ccc</p>
+
+224	Paragraphs	11	15
+   aaa
+bbb
+<p>aaa
+bbb</p>
+
+225	Paragraphs	12	40
+    aaa
+bbb
+<pre><code>aaa
+</code></pre>
+<p>bbb</p>
+
+226	Paragraphs	18	21
+aaa     
+bbb     
+<p>aaa<br />
+bbb</p>
+
+227	Blank lines	22	24
+  
+
+aaa
+  
+
+# aaa
+
+  
+<p>aaa</p>
+<h1>aaa</h1>
+
+228	Block quotes	20	55
+> # Foo
+> bar
+> baz
+<blockquote>
+<h1>Foo</h1>
+<p>bar
+baz</p>
+</blockquote>
+
+229	Block quotes	18	55
+># Foo
+>bar
+> baz
+<blockquote>
+<h1>Foo</h1>
+<p>bar
+baz</p>
+</blockquote>
+
+230	Block quotes	27	55
+   > # Foo
+   > bar
+ > baz
+<blockquote>
+<h1>Foo</h1>
+<p>bar
+baz</p>
+</blockquote>
+
+231	Block quotes	32	54
+    > # Foo
+    > bar
+    > baz
+<pre><code>&gt; # Foo
+&gt; bar
+&gt; baz
+</code></pre>
+
+232	Block quotes	18	55
+> # Foo
+> bar
+baz
+<blockquote>
+<h1>Foo</h1>
+<p>bar
+baz</p>
+</blockquote>
+
+233	Block quotes	16	46
+> bar
+baz
+> foo
+<blockquote>
+<p>bar
+baz
+foo</p>
+</blockquote>
+
+234	Block quotes	10	45
+> foo
+---
+<blockquote>
+<p>foo</p>
+</blockquote>
+<hr />
+
+235	Block quotes	14	75
+> - foo
+- bar
+<blockquote>
+<ul>
+<li>foo</li>
+</ul>
+</blockquote>
+<ul>
+<li>bar</li>
+</ul>
+
+236	Block quotes	18	85
+>     foo
+    bar
+<blockquote>
+<pre><code>foo
+</code></pre>
+</blockquote>
+<pre><code>bar
+</code></pre>
+
+237	Block quotes	14	88
+> ```
+foo
+```
+<blockquote>
+<pre><code></code></pre>
+</blockquote>
+<p>foo</p>
+<pre><code></code></pre>
+
+238	Block quotes	16	44
+> foo
+    - bar
+<blockquote>
+<p>foo
+- bar</p>
+</blockquote>
+
+239	Block quotes	2	27
+>
+<blockquote>
+</blockquote>
+
+240	Block quotes	9	27
+>
+>  
+> 
+<blockquote>
+</blockquote>
+
+241	Block quotes	12	38
+>
+> foo
+>  
+<blockquote>
+<p>foo</p>
+</blockquote>
+
+242	Block quotes	13	76
+> foo
+
+> bar
+<blockquote>
+<p>foo</p>
+</blockquote>
+<blockquote>
+<p>bar</p>
+</blockquote>
+
+243	Block quotes	12	42
+> foo
+> bar
+<blockquote>
+<p>foo
+bar</p>
+</blockquote>
+
+244	Block quotes	14	49
+> foo
+>
+> bar
+<blockquote>
+<p>foo</p>
+<p>bar</p>
+</blockquote>
+
+245	Block quotes	10	49
+foo
+> bar
+<p>foo</p>
+<blockquote>
+<p>bar</p>
+</blockquote>
+
+246	Block quotes	16	83
+> aaa
+***
+> bbb
+<blockquote>
+<p>aaa</p>
+</blockquote>
+<hr />
+<blockquote>
+<p>bbb</p>
+</blockquote>
+
+247	Block quotes	10	42
+> bar
+baz
+<blockquote>
+<p>bar
+baz</p>
+</blockquote>
+
+248	Block quotes	11	49
+> bar
+
+baz
+<blockquote>
+<p>bar</p>
+</blockquote>
+<p>baz</p>
+
+249	Block quotes	12	49
+> bar
+>
+baz
+<blockquote>
+<p>bar</p>
+</blockquote>
+<p>baz</p>
+
+250	Block quotes	14	96
+> > > foo
+bar
+<blockquote>
+<blockquote>
+<blockquote>
+<p>foo
+bar</p>
+</blockquote>
+</blockquote>
+</blockquote>
+
+251	Block quotes	20	100
+>>> foo
+> bar
+>>baz
+<blockquote>
+<blockquote>
+<blockquote>
+<p>foo
+bar
+baz</p>
+</blockquote>
+</blockquote>
+</blockquote>
+
+252	Block quotes	26	100
+>     code
+
+>    not code
+<blockquote>
+<pre><code>code
+</code></pre>
+</blockquote>
+<blockquote>
+<p>not code</p>
+</blockquote>
+
+253	List items	65	123
+A paragraph
+with two lines.
+
+    indented code
+
+> A block quote.
+<p>A paragraph
+with two lines.</p>
+<pre><code>indented code
+</code></pre>
+<blockquote>
+<p>A block quote.</p>
+</blockquote>
+
+254	List items	81	145
+1.  A paragraph
+    with two lines.
+
+        indented code
+
+    > A block quote.
+<ol>
+<li>
+<p>A paragraph
+with two lines.</p>
+<pre><code>indented code
+</code></pre>
+<blockquote>
+<p>A block quote.</p>
+</blockquote>
+</li>
+</ol>
+
+255	List items	12	35
+- one
+
+ two
+<ul>
+<li>one</li>
+</ul>
+<p>two</p>
+
+256	List items	13	44
+- one
+
+  two
+<ul>
+<li>
+<p>one</p>
+<p>two</p>
+</li>
+</ul>
+
+257	List items	20	54
+ -    one
+
+     two
+<ul>
+<li>one</li>
+</ul>
+<pre><code> two
+</code></pre>
+
+258	List items	21	44
+ -    one
+
+      two
+<ul>
+<li>
+<p>one</p>
+<p>two</p>
+</li>
+</ul>
+
+259	List items	29	98
+   > > 1.  one
+>>
+>>     two
+<blockquote>
+<blockquote>
+<ol>
+<li>
+<p>one</p>
+<p>two</p>
+</li>
+</ol>
+</blockquote>
+</blockquote>
+
+260	List items	22	89
+>>- one
+>>
+  >  > two
+<blockquote>
+<blockquote>
+<ul>
+<li>one</li>
+</ul>
+<p>two</p>
+</blockquote>
+</blockquote>
+
+261	List items	12	25
+-one
+
+2.two
+<p>-one</p>
+<p>2.two</p>
+
+262	List items	14	44
+- foo
+
+
+  bar
+<ul>
+<li>
+<p>foo</p>
+<p>bar</p>
+</li>
+</ul>
+
+263	List items	53	111
+1.  foo
+
+    ```
+    bar
+    ```
+
+    baz
+
+    > bam
+<ol>
+<li>
+<p>foo</p>
+<pre><code>bar
+</code></pre>
+<p>baz</p>
+<blockquote>
+<p>bam</p>
+</blockquote>
+</li>
+</ol>
+
+264	List items	29	68
+- Foo
+
+      bar
+
+
+      baz
+<ul>
+<li>
+<p>Foo</p>
+<pre><code>bar
+
+
+baz
+</code></pre>
+</li>
+</ul>
+
+265	List items	14	41
+123456789. ok
+<ol start="123456789">
+<li>ok</li>
+</ol>
+
+266	List items	19	26
+1234567890. not ok
+<p>1234567890. not ok</p>
+
+267	List items	6	33
+0. ok
+<ol start="0">
+<li>ok</li>
+</ol>
+
+268	List items	8	33
+003. ok
+<ol start="3">
+<li>ok</li>
+</ol>
+
+269	List items	11	18
+-1. not ok
+<p>-1. not ok</p>
+
+270	List items	17	62
+- foo
+
+      bar
+<ul>
+<li>
+<p>foo</p>
+<pre><code>bar
+</code></pre>
+</li>
+</ul>
+
+271	List items	27	73
+  10.  foo
+
+           bar
+<ol start="10">
+<li>
+<p>foo</p>
+<pre><code>bar
+</code></pre>
+</li>
+</ol>
+
+272	List items	44	91
+    indented code
+
+paragraph
+
+    more code
+<pre><code>indented code
+</code></pre>
+<p>paragraph</p>
+<pre><code>more code
+</code></pre>
+
+273	List items	53	113
+1.     indented code
+
+   paragraph
+
+       more code
+<ol>
+<li>
+<pre><code>indented code
+</code></pre>
+<p>paragraph</p>
+<pre><code>more code
+</code></pre>
+</li>
+</ol>
+
+274	List items	54	114
+1.      indented code
+
+   paragraph
+
+       more code
+<ol>
+<li>
+<pre><code> indented code
+</code></pre>
+<p>paragraph</p>
+<pre><code>more code
+</code></pre>
+</li>
+</ol>
+
+275	List items	12	22
+   foo
+
+bar
+<p>foo</p>
+<p>bar</p>
+
+276	List items	16	35
+-    foo
+
+  bar
+<ul>
+<li>foo</li>
+</ul>
+<p>bar</p>
+
+277	List items	15	44
+-  foo
+
+   bar
+<ul>
+<li>
+<p>foo</p>
+<p>bar</p>
+</li>
+</ul>
+
+278	List items	40	104
+-
+  foo
+-
+  ```
+  bar
+  ```
+-
+      baz
+<ul>
+<li>foo</li>
+<li>
+<pre><code>bar
+</code></pre>
+</li>
+<li>
+<pre><code>baz
+</code></pre>
+</li>
+</ul>
+
+279	List items	11	24
+-   
+  foo
+<ul>
+<li>foo</li>
+</ul>
+
+280	List items	9	32
+-
+
+  foo
+<ul>
+<li></li>
+</ul>
+<p>foo</p>
+
+281	List items	14	47
+- foo
+-
+- bar
+<ul>
+<li>foo</li>
+<li></li>
+<li>bar</li>
+</ul>
+
+282	List items	17	47
+- foo
+-   
+- bar
+<ul>
+<li>foo</li>
+<li></li>
+<li>bar</li>
+</ul>
+
+283	List items	17	47
+1. foo
+2.
+3. bar
+<ol>
+<li>foo</li>
+<li></li>
+<li>bar</li>
+</ol>
+
+284	List items	2	21
+*
+<ul>
+<li></li>
+</ul>
+
+285	List items	14	27
+foo
+*
+
+foo
+1.
+<p>foo
+*</p>
+<p>foo
+1.</p>
+
+286	List items	85	145
+ 1.  A paragraph
+     with two lines.
+
+         indented code
+
+     > A block quote.
+<ol>
+<li>
+<p>A paragraph
+with two lines.</p>
+<pre><code>indented code
+</code></pre>
+<blockquote>
+<p>A block quote.</p>
+</blockquote>
+</li>
+</ol>
+
+287	List items	89	145
+  1.  A paragraph
+      with two lines.
+
+          indented code
+
+      > A block quote.
+<ol>
+<li>
+<p>A paragraph
+with two lines.</p>
+<pre><code>indented code
+</code></pre>
+<blockquote>
+<p>A block quote.</p>
+</blockquote>
+</li>
+</ol>
+
+288	List items	93	145
+   1.  A paragraph
+       with two lines.
+
+           indented code
+
+       > A block quote.
+<ol>
+<li>
+<p>A paragraph
+with two lines.</p>
+<pre><code>indented code
+</code></pre>
+<blockquote>
+<p>A block quote.</p>
+</blockquote>
+</li>
+</ol>
+
+289	List items	97	109
+    1.  A paragraph
+        with two lines.
+
+            indented code
+
+        > A block quote.
+<pre><code>1.  A paragraph
+    with two lines.
+
+        indented code
+
+    &gt; A block quote.
+</code></pre>
+
+290	List items	83	145
+  1.  A paragraph
+with two lines.
+
+          indented code
+
+      > A block quote.
+<ol>
+<li>
+<p>A paragraph
+with two lines.</p>
+<pre><code>indented code
+</code></pre>
+<blockquote>
+<p>A block quote.</p>
+</blockquote>
+</li>
+</ol>
+
+291	List items	38	48
+  1.  A paragraph
+    with two lines.
+<ol>
+<li>A paragraph
+with two lines.</li>
+</ol>
+
+292	List items	34	110
+> 1. > Blockquote
+continued here.
+<blockquote>
+<ol>
+<li>
+<blockquote>
+<p>Blockquote
+continued here.</p>
+</blockquote>
+</li>
+</ol>
+</blockquote>
+
+293	List items	36	110
+> 1. > Blockquote
+> continued here.
+<blockquote>
+<ol>
+<li>
+<blockquote>
+<p>Blockquote
+continued here.</p>
+</blockquote>
+</li>
+</ol>
+</blockquote>
+
+294	List items	36	99
+- foo
+  - bar
+    - baz
+      - boo
+<ul>
+<li>foo
+<ul>
+<li>bar
+<ul>
+<li>baz
+<ul>
+<li>boo</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+295	List items	30	63
+- foo
+ - bar
+  - baz
+   - boo
+<ul>
+<li>foo</li>
+<li>bar</li>
+<li>baz</li>
+<li>boo</li>
+</ul>
+
+296	List items	18	60
+10) foo
+    - bar
+<ol start="10">
+<li>foo
+<ul>
+<li>bar</li>
+</ul>
+</li>
+</ol>
+
+297	List items	17	59
+10) foo
+   - bar
+<ol start="10">
+<li>foo</li>
+</ol>
+<ul>
+<li>bar</li>
+</ul>
+
+298	List items	8	46
+- - foo
+<ul>
+<li>
+<ul>
+<li>foo</li>
+</ul>
+</li>
+</ul>
+
+299	List items	12	78
+1. - 2. foo
+<ol>
+<li>
+<ul>
+<li>
+<ol start="2">
+<li>foo</li>
+</ol>
+</li>
+</ul>
+</li>
+</ol>
+
+300	List items	26	62
+- # Foo
+- Bar
+  ---
+  baz
+<ul>
+<li>
+<h1>Foo</h1>
+</li>
+<li>
+<h2>Bar</h2>
+baz</li>
+</ul>
+
+301	Lists	18	61
+- foo
+- bar
++ baz
+<ul>
+<li>foo</li>
+<li>bar</li>
+</ul>
+<ul>
+<li>baz</li>
+</ul>
+
+302	Lists	21	71
+1. foo
+2. bar
+3) baz
+<ol>
+<li>foo</li>
+<li>bar</li>
+</ol>
+<ol start="3">
+<li>baz</li>
+</ol>
+
+303	Lists	16	48
+Foo
+- bar
+- baz
+<p>Foo</p>
+<ul>
+<li>bar</li>
+<li>baz</li>
+</ul>
+
+304	Lists	68	75
+The number of windows in my house is
+14.  The number of doors is 6.
+<p>The number of windows in my house is
+14.  The number of doors is 6.</p>
+
+305	Lists	67	90
+The number of windows in my house is
+1.  The number of doors is 6.
+<p>The number of windows in my house is</p>
+<ol>
+<li>The number of doors is 6.</li>
+</ol>
+
+306	Lists	21	77
+- foo
+
+- bar
+
+
+- baz
+<ul>
+<li>
+<p>foo</p>
+</li>
+<li>
+<p>bar</p>
+</li>
+<li>
+<p>baz</p>
+</li>
+</ul>
+
+307	Lists	36	94
+- foo
+  - bar
+    - baz
+
+
+      bim
+<ul>
+<li>foo
+<ul>
+<li>bar
+<ul>
+<li>
+<p>baz</p>
+<p>bim</p>
+</li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+308	Lists	35	83
+- foo
+- bar
+
+<!-- -->
+
+- baz
+- bim
+<ul>
+<li>foo</li>
+<li>bar</li>
+</ul>
+<!-- -->
+<ul>
+<li>baz</li>
+<li>bim</li>
+</ul>
+
+309	Lists	50	109
+-   foo
+
+    notcode
+
+-   foo
+
+<!-- -->
+
+    code
+<ul>
+<li>
+<p>foo</p>
+<p>notcode</p>
+</li>
+<li>
+<p>foo</p>
+</li>
+</ul>
+<!-- -->
+<pre><code>code
+</code></pre>
+
+310	Lists	37	88
+- a
+ - b
+  - c
+   - d
+  - e
+ - f
+- g
+<ul>
+<li>a</li>
+<li>b</li>
+<li>c</li>
+<li>d</li>
+<li>e</li>
+<li>f</li>
+<li>g</li>
+</ul>
+
+311	Lists	22	71
+1. a
+
+  2. b
+
+   3. c
+<ol>
+<li>
+<p>a</p>
+</li>
+<li>
+<p>b</p>
+</li>
+<li>
+<p>c</p>
+</li>
+</ol>
+
+312	Lists	30	59
+- a
+ - b
+  - c
+   - d
+    - e
+<ul>
+<li>a</li>
+<li>b</li>
+<li>c</li>
+<li>d
+- e</li>
+</ul>
+
+313	Lists	23	81
+1. a
+
+  2. b
+
+    3. c
+<ol>
+<li>
+<p>a</p>
+</li>
+<li>
+<p>b</p>
+</li>
+</ol>
+<pre><code>3. c
+</code></pre>
+
+314	Lists	13	71
+- a
+- b
+
+- c
+<ul>
+<li>
+<p>a</p>
+</li>
+<li>
+<p>b</p>
+</li>
+<li>
+<p>c</p>
+</li>
+</ul>
+
+315	Lists	11	61
+* a
+*
+
+* c
+<ul>
+<li>
+<p>a</p>
+</li>
+<li></li>
+<li>
+<p>c</p>
+</li>
+</ul>
+
+316	Lists	17	80
+- a
+- b
+
+  c
+- d
+<ul>
+<li>
+<p>a</p>
+</li>
+<li>
+<p>b</p>
+<p>c</p>
+</li>
+<li>
+<p>d</p>
+</li>
+</ul>
+
+317	Lists	27	71
+- a
+- b
+
+  [ref]: /url
+- d
+<ul>
+<li>
+<p>a</p>
+</li>
+<li>
+<p>b</p>
+</li>
+<li>
+<p>d</p>
+</li>
+</ul>
+
+318	Lists	26	73
+- a
+- ```
+  b
+
+
+  ```
+- c
+<ul>
+<li>a</li>
+<li>
+<pre><code>b
+
+
+</code></pre>
+</li>
+<li>c</li>
+</ul>
+
+319	Lists	21	74
+- a
+  - b
+
+    c
+- d
+<ul>
+<li>a
+<ul>
+<li>
+<p>b</p>
+<p>c</p>
+</li>
+</ul>
+</li>
+<li>d</li>
+</ul>
+
+320	Lists	18	70
+* a
+  > b
+  >
+* c
+<ul>
+<li>a
+<blockquote>
+<p>b</p>
+</blockquote>
+</li>
+<li>c</li>
+</ul>
+
+321	Lists	30	97
+- a
+  > b
+  ```
+  c
+  ```
+- d
+<ul>
+<li>a
+<blockquote>
+<p>b</p>
+</blockquote>
+<pre><code>c
+</code></pre>
+</li>
+<li>d</li>
+</ul>
+
+322	Lists	4	22
+- a
+<ul>
+<li>a</li>
+</ul>
+
+323	Lists	10	45
+- a
+  - b
+<ul>
+<li>a
+<ul>
+<li>b</li>
+</ul>
+</li>
+</ul>
+
+324	Lists	29	62
+1. ```
+   foo
+   ```
+
+   bar
+<ol>
+<li>
+<pre><code>foo
+</code></pre>
+<p>bar</p>
+</li>
+</ol>
+
+325	Lists	21	68
+* foo
+  * bar
+
+  baz
+<ul>
+<li>
+<p>foo</p>
+<ul>
+<li>bar</li>
+</ul>
+<p>baz</p>
+</li>
+</ul>
+
+326	Lists	33	117
+- a
+  - b
+  - c
+
+- d
+  - e
+  - f
+<ul>
+<li>
+<p>a</p>
+<ul>
+<li>b</li>
+<li>c</li>
+</ul>
+</li>
+<li>
+<p>d</p>
+<ul>
+<li>e</li>
+<li>f</li>
+</ul>
+</li>
+</ul>
+
+327	Inlines	8	26
+`hi`lo`
+<p><code>hi</code>lo`</p>
+
+328	Code spans	6	24
+`foo`
+<p><code>foo</code></p>
+
+329	Code spans	16	30
+`` foo ` bar ``
+<p><code>foo ` bar</code></p>
+
+330	Code spans	7	23
+` `` `
+<p><code>``</code></p>
+
+331	Code spans	9	25
+`  ``  `
+<p><code> `` </code></p>
+
+332	Code spans	5	23
+` a`
+<p><code> a</code></p>
+
+333	Code spans	8	26
+` b `
+<p><code> b </code></p>
+
+334	Code spans	10	39
+` `
+`  `
+<p><code> </code>
+<code>  </code></p>
+
+335	Code spans	20	34
+``
+foo
+bar  
+baz
+``
+<p><code>foo bar   baz</code></p>
+
+336	Code spans	11	25
+``
+foo 
+``
+<p><code>foo </code></p>
+
+337	Code spans	17	35
+`foo   bar 
+baz`
+<p><code>foo   bar  baz</code></p>
+
+338	Code spans	11	29
+`foo\`bar`
+<p><code>foo\</code>bar`</p>
+
+339	Code spans	12	28
+``foo`bar``
+<p><code>foo`bar</code></p>
+
+340	Code spans	15	31
+` foo `` bar `
+<p><code>foo `` bar</code></p>
+
+341	Code spans	8	26
+*foo`*`
+<p>*foo<code>*</code></p>
+
+342	Code spans	21	39
+[not a `link](/foo`)
+<p>[not a <code>link](/foo</code>)</p>
+
+343	Code spans	15	49
+`<a href="`">`
+<p><code>&lt;a href=&quot;</code>&quot;&gt;`</p>
+
+344	Code spans	14	21
+<a href="`">`
+<p><a href="`">`</p>
+
+345	Code spans	25	49
+`<https://foo.bar.`baz>`
+<p><code>&lt;https://foo.bar.</code>baz&gt;`</p>
+
+346	Code spans	24	66
+<https://foo.bar.`baz>`
+<p><a href="https://foo.bar.%60baz">https://foo.bar.`baz</a>`</p>
+
+347	Code spans	9	16
+```foo``
+<p>```foo``</p>
+
+348	Code spans	5	12
+`foo
+<p>`foo</p>
+
+349	Code spans	12	28
+`foo``bar``
+<p>`foo<code>bar</code></p>
+
+350	Emphasis and strong emphasis	10	24
+*foo bar*
+<p><em>foo bar</em></p>
+
+351	Emphasis and strong emphasis	13	20
+a * foo bar*
+<p>a * foo bar*</p>
+
+352	Emphasis and strong emphasis	9	26
+a*"foo"*
+<p>a*&quot;foo&quot;*</p>
+
+353	Emphasis and strong emphasis	8	15
+* a *
+<p>* a *</p>
+
+354	Emphasis and strong emphasis	37	56
+*$*alpha.
+
+*£*bravo.
+
+*€*charlie.
+<p>*$*alpha.</p>
+<p>*£*bravo.</p>
+<p>*€*charlie.</p>
+
+355	Emphasis and strong emphasis	9	23
+foo*bar*
+<p>foo<em>bar</em></p>
+
+356	Emphasis and strong emphasis	7	21
+5*6*78
+<p>5<em>6</em>78</p>
+
+357	Emphasis and strong emphasis	10	24
+_foo bar_
+<p><em>foo bar</em></p>
+
+358	Emphasis and strong emphasis	11	18
+_ foo bar_
+<p>_ foo bar_</p>
+
+359	Emphasis and strong emphasis	9	26
+a_"foo"_
+<p>a_&quot;foo&quot;_</p>
+
+360	Emphasis and strong emphasis	9	16
+foo_bar_
+<p>foo_bar_</p>
+
+361	Emphasis and strong emphasis	7	14
+5_6_78
+<p>5_6_78</p>
+
+362	Emphasis and strong emphasis	39	46
+пристаням_стремятся_
+<p>пристаням_стремятся_</p>
+
+363	Emphasis and strong emphasis	11	28
+aa_"bb"_cc
+<p>aa_&quot;bb&quot;_cc</p>
+
+364	Emphasis and strong emphasis	12	26
+foo-_(bar)_
+<p>foo-<em>(bar)</em></p>
+
+365	Emphasis and strong emphasis	6	13
+_foo*
+<p>_foo*</p>
+
+366	Emphasis and strong emphasis	11	18
+*foo bar *
+<p>*foo bar *</p>
+
+367	Emphasis and strong emphasis	11	18
+*foo bar
+*
+<p>*foo bar
+*</p>
+
+368	Emphasis and strong emphasis	8	15
+*(*foo)
+<p>*(*foo)</p>
+
+369	Emphasis and strong emphasis	10	31
+*(*foo*)*
+<p><em>(<em>foo</em>)</em></p>
+
+370	Emphasis and strong emphasis	9	23
+*foo*bar
+<p><em>foo</em>bar</p>
+
+371	Emphasis and strong emphasis	11	18
+_foo bar _
+<p>_foo bar _</p>
+
+372	Emphasis and strong emphasis	8	15
+_(_foo)
+<p>_(_foo)</p>
+
+373	Emphasis and strong emphasis	10	31
+_(_foo_)_
+<p><em>(<em>foo</em>)</em></p>
+
+374	Emphasis and strong emphasis	9	16
+_foo_bar
+<p>_foo_bar</p>
+
+375	Emphasis and strong emphasis	39	46
+_пристаням_стремятся
+<p>_пристаням_стремятся</p>
+
+376	Emphasis and strong emphasis	14	28
+_foo_bar_baz_
+<p><em>foo_bar_baz</em></p>
+
+377	Emphasis and strong emphasis	9	23
+_(bar)_.
+<p><em>(bar)</em>.</p>
+
+378	Emphasis and strong emphasis	12	32
+**foo bar**
+<p><strong>foo bar</strong></p>
+
+379	Emphasis and strong emphasis	13	20
+** foo bar**
+<p>** foo bar**</p>
+
+380	Emphasis and strong emphasis	11	28
+a**"foo"**
+<p>a**&quot;foo&quot;**</p>
+
+381	Emphasis and strong emphasis	11	31
+foo**bar**
+<p>foo<strong>bar</strong></p>
+
+382	Emphasis and strong emphasis	12	32
+__foo bar__
+<p><strong>foo bar</strong></p>
+
+383	Emphasis and strong emphasis	13	20
+__ foo bar__
+<p>__ foo bar__</p>
+
+384	Emphasis and strong emphasis	13	20
+__
+foo bar__
+<p>__
+foo bar__</p>
+
+385	Emphasis and strong emphasis	11	28
+a__"foo"__
+<p>a__&quot;foo&quot;__</p>
+
+386	Emphasis and strong emphasis	11	18
+foo__bar__
+<p>foo__bar__</p>
+
+387	Emphasis and strong emphasis	9	16
+5__6__78
+<p>5__6__78</p>
+
+388	Emphasis and strong emphasis	41	48
+пристаням__стремятся__
+<p>пристаням__стремятся__</p>
+
+389	Emphasis and strong emphasis	22	55
+__foo, __bar__, baz__
+<p><strong>foo, <strong>bar</strong>, baz</strong></p>
+
+390	Emphasis and strong emphasis	14	34
+foo-__(bar)__
+<p>foo-<strong>(bar)</strong></p>
+
+391	Emphasis and strong emphasis	13	20
+**foo bar **
+<p>**foo bar **</p>
+
+392	Emphasis and strong emphasis	10	17
+**(**foo)
+<p>**(**foo)</p>
+
+393	Emphasis and strong emphasis	12	39
+*(**foo**)*
+<p><em>(<strong>foo</strong>)</em></p>
+
+394	Emphasis and strong emphasis	75	109
+**Gomphocarpus (*Gomphocarpus physocarpus*, syn.
+*Asclepias physocarpa*)**
+<p><strong>Gomphocarpus (<em>Gomphocarpus physocarpus</em>, syn.
+<em>Asclepias physocarpa</em>)</strong></p>
+
+395	Emphasis and strong emphasis	20	57
+**foo "*bar*" foo**
+<p><strong>foo &quot;<em>bar</em>&quot; foo</strong></p>
+
+396	Emphasis and strong emphasis	11	31
+**foo**bar
+<p><strong>foo</strong>bar</p>
+
+397	Emphasis and strong emphasis	13	20
+__foo bar __
+<p>__foo bar __</p>
+
+398	Emphasis and strong emphasis	10	17
+__(__foo)
+<p>__(__foo)</p>
+
+399	Emphasis and strong emphasis	12	39
+_(__foo__)_
+<p><em>(<strong>foo</strong>)</em></p>
+
+400	Emphasis and strong emphasis	11	18
+__foo__bar
+<p>__foo__bar</p>
+
+401	Emphasis and strong emphasis	41	48
+__пристаням__стремятся
+<p>__пристаням__стремятся</p>
+
+402	Emphasis and strong emphasis	18	38
+__foo__bar__baz__
+<p><strong>foo__bar__baz</strong></p>
+
+403	Emphasis and strong emphasis	11	31
+__(bar)__.
+<p><strong>(bar)</strong>.</p>
+
+404	Emphasis and strong emphasis	18	43
+*foo [bar](/url)*
+<p><em>foo <a href="/url">bar</a></em></p>
+
+405	Emphasis and strong emphasis	10	24
+*foo
+bar*
+<p><em>foo
+bar</em></p>
+
+406	Emphasis and strong emphasis	18	45
+_foo __bar__ baz_
+<p><em>foo <strong>bar</strong> baz</em></p>
+
+407	Emphasis and strong emphasis	16	37
+_foo _bar_ baz_
+<p><em>foo <em>bar</em> baz</em></p>
+
+408	Emphasis and strong emphasis	12	33
+__foo_ bar_
+<p><em><em>foo</em> bar</em></p>
+
+409	Emphasis and strong emphasis	12	33
+*foo *bar**
+<p><em>foo <em>bar</em></em></p>
+
+410	Emphasis and strong emphasis	18	45
+*foo **bar** baz*
+<p><em>foo <strong>bar</strong> baz</em></p>
+
+411	Emphasis and strong emphasis	16	43
+*foo**bar**baz*
+<p><em>foo<strong>bar</strong>baz</em></p>
+
+412	Emphasis and strong emphasis	11	25
+*foo**bar*
+<p><em>foo**bar</em></p>
+
+413	Emphasis and strong emphasis	14	41
+***foo** bar*
+<p><em><strong>foo</strong> bar</em></p>
+
+414	Emphasis and strong emphasis	14	41
+*foo **bar***
+<p><em>foo <strong>bar</strong></em></p>
+
+415	Emphasis and strong emphasis	13	40
+*foo**bar***
+<p><em>foo<strong>bar</strong></em></p>
+
+416	Emphasis and strong emphasis	16	43
+foo***bar***baz
+<p>foo<em><strong>bar</strong></em>baz</p>
+
+417	Emphasis and strong emphasis	25	71
+foo******bar*********baz
+<p>foo<strong><strong><strong>bar</strong></strong></strong>***baz</p>
+
+418	Emphasis and strong emphasis	28	62
+*foo **bar *baz* bim** bop*
+<p><em>foo <strong>bar <em>baz</em> bim</strong> bop</em></p>
+
+419	Emphasis and strong emphasis	20	52
+*foo [*bar*](/url)*
+<p><em>foo <a href="/url"><em>bar</em></a></em></p>
+
+420	Emphasis and strong emphasis	28	35
+** is not an empty emphasis
+<p>** is not an empty emphasis</p>
+
+421	Emphasis and strong emphasis	37	44
+**** is not an empty strong emphasis
+<p>**** is not an empty strong emphasis</p>
+
+422	Emphasis and strong emphasis	20	51
+**foo [bar](/url)**
+<p><strong>foo <a href="/url">bar</a></strong></p>
+
+423	Emphasis and strong emphasis	12	32
+**foo
+bar**
+<p><strong>foo
+bar</strong></p>
+
+424	Emphasis and strong emphasis	18	45
+__foo _bar_ baz__
+<p><strong>foo <em>bar</em> baz</strong></p>
+
+425	Emphasis and strong emphasis	20	53
+__foo __bar__ baz__
+<p><strong>foo <strong>bar</strong> baz</strong></p>
+
+426	Emphasis and strong emphasis	16	49
+____foo__ bar__
+<p><strong><strong>foo</strong> bar</strong></p>
+
+427	Emphasis and strong emphasis	16	49
+**foo **bar****
+<p><strong>foo <strong>bar</strong></strong></p>
+
+428	Emphasis and strong emphasis	18	45
+**foo *bar* baz**
+<p><strong>foo <em>bar</em> baz</strong></p>
+
+429	Emphasis and strong emphasis	16	43
+**foo*bar*baz**
+<p><strong>foo<em>bar</em>baz</strong></p>
+
+430	Emphasis and strong emphasis	14	41
+***foo* bar**
+<p><strong><em>foo</em> bar</strong></p>
+
+431	Emphasis and strong emphasis	14	41
+**foo *bar***
+<p><strong>foo <em>bar</em></strong></p>
+
+432	Emphasis and strong emphasis	30	70
+**foo *bar **baz**
+bim* bop**
+<p><strong>foo <em>bar <strong>baz</strong>
+bim</em> bop</strong></p>
+
+433	Emphasis and strong emphasis	22	60
+**foo [*bar*](/url)**
+<p><strong>foo <a href="/url"><em>bar</em></a></strong></p>
+
+434	Emphasis and strong emphasis	28	35
+__ is not an empty emphasis
+<p>__ is not an empty emphasis</p>
+
+435	Emphasis and strong emphasis	37	44
+____ is not an empty strong emphasis
+<p>____ is not an empty strong emphasis</p>
+
+436	Emphasis and strong emphasis	8	15
+foo ***
+<p>foo ***</p>
+
+437	Emphasis and strong emphasis	9	22
+foo *\**
+<p>foo <em>*</em></p>
+
+438	Emphasis and strong emphasis	8	22
+foo *_*
+<p>foo <em>_</em></p>
+
+439	Emphasis and strong emphasis	10	17
+foo *****
+<p>foo *****</p>
+
+440	Emphasis and strong emphasis	11	30
+foo **\***
+<p>foo <strong>*</strong></p>
+
+441	Emphasis and strong emphasis	10	30
+foo **_**
+<p>foo <strong>_</strong></p>
+
+442	Emphasis and strong emphasis	7	21
+**foo*
+<p>*<em>foo</em></p>
+
+443	Emphasis and strong emphasis	7	21
+*foo**
+<p><em>foo</em>*</p>
+
+444	Emphasis and strong emphasis	9	29
+***foo**
+<p>*<strong>foo</strong></p>
+
+445	Emphasis and strong emphasis	9	23
+****foo*
+<p>***<em>foo</em></p>
+
+446	Emphasis and strong emphasis	9	29
+**foo***
+<p><strong>foo</strong>*</p>
+
+447	Emphasis and strong emphasis	9	23
+*foo****
+<p><em>foo</em>***</p>
+
+448	Emphasis and strong emphasis	8	15
+foo ___
+<p>foo ___</p>
+
+449	Emphasis and strong emphasis	9	22
+foo _\__
+<p>foo <em>_</em></p>
+
+450	Emphasis and strong emphasis	8	22
+foo _*_
+<p>foo <em>*</em></p>
+
+451	Emphasis and strong emphasis	10	17
+foo _____
+<p>foo _____</p>
+
+452	Emphasis and strong emphasis	11	30
+foo __\___
+<p>foo <strong>_</strong></p>
+
+453	Emphasis and strong emphasis	10	30
+foo __*__
+<p>foo <strong>*</strong></p>
+
+454	Emphasis and strong emphasis	7	21
+__foo_
+<p>_<em>foo</em></p>
+
+455	Emphasis and strong emphasis	7	21
+_foo__
+<p><em>foo</em>_</p>
+
+456	Emphasis and strong emphasis	9	29
+___foo__
+<p>_<strong>foo</strong></p>
+
+457	Emphasis and strong emphasis	9	23
+____foo_
+<p>___<em>foo</em></p>
+
+458	Emphasis and strong emphasis	9	29
+__foo___
+<p><strong>foo</strong>_</p>
+
+459	Emphasis and strong emphasis	9	23
+_foo____
+<p><em>foo</em>___</p>
+
+460	Emphasis and strong emphasis	8	28
+**foo**
+<p><strong>foo</strong></p>
+
+461	Emphasis and strong emphasis	8	29
+*_foo_*
+<p><em><em>foo</em></em></p>
+
+462	Emphasis and strong emphasis	8	28
+__foo__
+<p><strong>foo</strong></p>
+
+463	Emphasis and strong emphasis	8	29
+_*foo*_
+<p><em><em>foo</em></em></p>
+
+464	Emphasis and strong emphasis	12	45
+****foo****
+<p><strong><strong>foo</strong></strong></p>
+
+465	Emphasis and strong emphasis	12	45
+____foo____
+<p><strong><strong>foo</strong></strong></p>
+
+466	Emphasis and strong emphasis	16	62
+******foo******
+<p><strong><strong><strong>foo</strong></strong></strong></p>
+
+467	Emphasis and strong emphasis	10	37
+***foo***
+<p><em><strong>foo</strong></em></p>
+
+468	Emphasis and strong emphasis	14	54
+_____foo_____
+<p><em><strong><strong>foo</strong></strong></em></p>
+
+469	Emphasis and strong emphasis	16	30
+*foo _bar* baz_
+<p><em>foo _bar</em> baz_</p>
+
+470	Emphasis and strong emphasis	27	54
+*foo __bar *baz bim__ bam*
+<p><em>foo <strong>bar *baz bim</strong> bam</em></p>
+
+471	Emphasis and strong emphasis	18	38
+**foo **bar baz**
+<p>**foo <strong>bar baz</strong></p>
+
+472	Emphasis and strong emphasis	15	29
+*foo *bar baz*
+<p>*foo <em>bar baz</em></p>
+
+473	Emphasis and strong emphasis	14	32
+*[bar*](/url)
+<p>*<a href="/url">bar*</a></p>
+
+474	Emphasis and strong emphasis	18	36
+_foo [bar_](/url)
+<p>_foo <a href="/url">bar_</a></p>
+
+475	Emphasis and strong emphasis	28	35
+*<img src="foo" title="*"/>
+<p>*<img src="foo" title="*"/></p>
+
+476	Emphasis and strong emphasis	16	23
+**<a href="**">
+<p>**<a href="**"></p>
+
+477	Emphasis and strong emphasis	16	23
+__<a href="__">
+<p>__<a href="__"></p>
+
+478	Emphasis and strong emphasis	8	33
+*a `*`*
+<p><em>a <code>*</code></em></p>
+
+479	Emphasis and strong emphasis	8	33
+_a `_`_
+<p><em>a <code>_</code></em></p>
+
+480	Emphasis and strong emphasis	27	68
+**a<https://foo.bar/?q=**>
+<p>**a<a href="https://foo.bar/?q=**">https://foo.bar/?q=**</a></p>
+
+481	Emphasis and strong emphasis	27	68
+__a<https://foo.bar/?q=__>
+<p>__a<a href="https://foo.bar/?q=__">https://foo.bar/?q=__</a></p>
+
+482	Links	21	45
+[link](/uri "title")
+<p><a href="/uri" title="title">link</a></p>
+
+483	Links	13	31
+[link](/uri)
+<p><a href="/uri">link</a></p>
+
+484	Links	16	34
+[](./target.md)
+<p><a href="./target.md"></a></p>
+
+485	Links	9	27
+[link]()
+<p><a href="">link</a></p>
+
+486	Links	11	27
+[link](<>)
+<p><a href="">link</a></p>
+
+487	Links	5	23
+[]()
+<p><a href=""></a></p>
+
+488	Links	16	23
+[link](/my uri)
+<p>[link](/my uri)</p>
+
+489	Links	18	36
+[link](</my uri>)
+<p><a href="/my%20uri">link</a></p>
+
+490	Links	16	23
+[link](foo
+bar)
+<p>[link](foo
+bar)</p>
+
+491	Links	18	25
+[link](<foo
+bar>)
+<p>[link](<foo
+bar>)</p>
+
+492	Links	11	27
+[a](<b)c>)
+<p><a href="b)c">a</a></p>
+
+493	Links	15	27
+[link](<foo\>)
+<p>[link](&lt;foo&gt;)</p>
+
+494	Links	29	45
+[a](<b)c
+[a](<b)c>
+[a](<b>c)
+<p>[a](&lt;b)c
+[a](&lt;b)c&gt;
+[a](<b>c)</p>
+
+495	Links	16	32
+[link](\(foo\))
+<p><a href="(foo)">link</a></p>
+
+496	Links	22	40
+[link](foo(and(bar)))
+<p><a href="foo(and(bar))">link</a></p>
+
+497	Links	21	28
+[link](foo(and(bar))
+<p>[link](foo(and(bar))</p>
+
+498	Links	24	39
+[link](foo\(and\(bar\))
+<p><a href="foo(and(bar)">link</a></p>
+
+499	Links	23	39
+[link](<foo(and(bar)>)
+<p><a href="foo(and(bar)">link</a></p>
+
+500	Links	16	32
+[link](foo\)\:)
+<p><a href="foo):">link</a></p>
+
+501	Links	96	148
+[link](#fragment)
+
+[link](https://example.com#fragment)
+
+[link](https://example.com?foo=3#frag)
+<p><a href="#fragment">link</a></p>
+<p><a href="https://example.com#fragment">link</a></p>
+<p><a href="https://example.com?foo=3#frag">link</a></p>
+
+502	Links	16	36
+[link](foo\bar)
+<p><a href="foo%5Cbar">link</a></p>
+
+503	Links	22	40
+[link](foo%20b&auml;)
+<p><a href="foo%20b%C3%A4">link</a></p>
+
+504	Links	16	38
+[link]("title")
+<p><a href="%22title%22">link</a></p>
+
+505	Links	63	121
+[link](/url "title")
+[link](/url 'title')
+[link](/url (title))
+<p><a href="/url" title="title">link</a>
+<a href="/url" title="title">link</a>
+<a href="/url" title="title">link</a></p>
+
+506	Links	30	58
+[link](/url "title \"&quot;")
+<p><a href="/url" title="title &quot;&quot;">link</a></p>
+
+507	Links	22	48
+[link](/url "title")
+<p><a href="/url%C2%A0%22title%22">link</a></p>
+
+508	Links	33	60
+[link](/url "title "and" title")
+<p>[link](/url &quot;title &quot;and&quot; title&quot;)</p>
+
+509	Links	33	67
+[link](/url 'title "and" title')
+<p><a href="/url" title="title &quot;and&quot; title">link</a></p>
+
+510	Links	28	45
+[link](   /uri
+  "title"  )
+<p><a href="/uri" title="title">link</a></p>
+
+511	Links	14	21
+[link] (/uri)
+<p>[link] (/uri)</p>
+
+512	Links	25	43
+[link [foo [bar]]](/uri)
+<p><a href="/uri">link [foo [bar]]</a></p>
+
+513	Links	18	25
+[link] bar](/uri)
+<p>[link] bar](/uri)</p>
+
+514	Links	18	36
+[link [bar](/uri)
+<p>[link <a href="/uri">bar</a></p>
+
+515	Links	19	36
+[link \[bar](/uri)
+<p><a href="/uri">link [bar</a></p>
+
+516	Links	31	80
+[link *foo **bar** `#`*](/uri)
+<p><a href="/uri">link <em>foo <strong>bar</strong> <code>#</code></em></a></p>
+
+517	Links	26	60
+[![moon](moon.jpg)](/uri)
+<p><a href="/uri"><img src="moon.jpg" alt="moon" /></a></p>
+
+518	Links	24	42
+[foo [bar](/uri)](/uri)
+<p>[foo <a href="/uri">bar</a>](/uri)</p>
+
+519	Links	38	63
+[foo *[bar [baz](/uri)](/uri)*](/uri)
+<p>[foo <em>[bar <a href="/uri">baz</a>](/uri)</em>](/uri)</p>
+
+520	Links	29	44
+![[[foo](uri1)](uri2)](uri3)
+<p><img src="uri3" alt="[foo](uri2)" /></p>
+
+521	Links	14	32
+*[foo*](/uri)
+<p>*<a href="/uri">foo*</a></p>
+
+522	Links	17	35
+[foo *bar](baz*)
+<p><a href="baz*">foo *bar</a></p>
+
+523	Links	16	30
+*foo [bar* baz]
+<p><em>foo [bar</em> baz]</p>
+
+524	Links	25	32
+[foo <bar attr="](baz)">
+<p>[foo <bar attr="](baz)"></p>
+
+525	Links	14	32
+[foo`](/uri)`
+<p>[foo<code>](/uri)</code></p>
+
+526	Links	41	97
+[foo<https://example.com/?search=](uri)>
+<p>[foo<a href="https://example.com/?search=%5D(uri)">https://example.com/?search=](uri)</a></p>
+
+527	Links	32	44
+[foo][bar]
+
+[bar]: /url "title"
+<p><a href="/url" title="title">foo</a></p>
+
+528	Links	37	43
+[link [foo [bar]]][ref]
+
+[ref]: /uri
+<p><a href="/uri">link [foo [bar]]</a></p>
+
+529	Links	31	36
+[link \[bar][ref]
+
+[ref]: /uri
+<p><a href="/uri">link [bar</a></p>
+
+530	Links	43	80
+[link *foo **bar** `#`*][ref]
+
+[ref]: /uri
+<p><a href="/uri">link <em>foo <strong>bar</strong> <code>#</code></em></a></p>
+
+531	Links	38	60
+[![moon](moon.jpg)][ref]
+
+[ref]: /uri
+<p><a href="/uri"><img src="moon.jpg" alt="moon" /></a></p>
+
+532	Links	36	58
+[foo [bar](/uri)][ref]
+
+[ref]: /uri
+<p>[foo <a href="/uri">bar</a>]<a href="/uri">ref</a></p>
+
+533	Links	41	71
+[foo *bar [baz][ref]*][ref]
+
+[ref]: /uri
+<p>[foo <em>bar <a href="/uri">baz</a></em>]<a href="/uri">ref</a></p>
+
+534	Links	26	32
+*[foo*][ref]
+
+[ref]: /uri
+<p>*<a href="/uri">foo*</a></p>
+
+535	Links	30	36
+[foo *bar][ref]*
+
+[ref]: /uri
+<p><a href="/uri">foo *bar</a>*</p>
+
+536	Links	38	32
+[foo <bar attr="][ref]">
+
+[ref]: /uri
+<p>[foo <bar attr="][ref]"></p>
+
+537	Links	26	31
+[foo`][ref]`
+
+[ref]: /uri
+<p>[foo<code>][ref]</code></p>
+
+538	Links	54	101
+[foo<https://example.com/?search=][ref]>
+
+[ref]: /uri
+<p>[foo<a href="https://example.com/?search=%5D%5Bref%5D">https://example.com/?search=][ref]</a></p>
+
+539	Links	32	44
+[foo][BaR]
+
+[bar]: /url "title"
+<p><a href="/url" title="title">foo</a></p>
+
+540	Links	18	30
+[ẞ]
+
+[SS]: /url
+<p><a href="/url">ẞ</a></p>
+
+541	Links	34	30
+[Foo
+  bar]: /url
+
+[Baz][Foo bar]
+<p><a href="/url">Baz</a></p>
+
+542	Links	33	50
+[foo] [bar]
+
+[bar]: /url "title"
+<p>[foo] <a href="/url" title="title">bar</a></p>
+
+543	Links	33	50
+[foo]
+[bar]
+
+[bar]: /url "title"
+<p>[foo]
+<a href="/url" title="title">bar</a></p>
+
+544	Links	39	31
+[foo]: /url1
+
+[foo]: /url2
+
+[bar][foo]
+<p><a href="/url1">bar</a></p>
+
+545	Links	27	19
+[bar][foo\!]
+
+[foo!]: /url
+<p>[bar][foo!]</p>
+
+546	Links	26	39
+[foo][ref[]
+
+[ref[]: /uri
+<p>[foo][ref[]</p>
+<p>[ref[]: /uri</p>
+
+547	Links	34	47
+[foo][ref[bar]]
+
+[ref[bar]]: /uri
+<p>[foo][ref[bar]]</p>
+<p>[ref[bar]]: /uri</p>
+
+548	Links	27	40
+[[[foo]]]
+
+[[[foo]]]: /url
+<p>[[[foo]]]</p>
+<p>[[[foo]]]: /url</p>
+
+549	Links	28	30
+[foo][ref\[]
+
+[ref\[]: /uri
+<p><a href="/uri">foo</a></p>
+
+550	Links	23	31
+[bar\\]: /uri
+
+[bar\\]
+<p><a href="/uri">bar\</a></p>
+
+551	Links	13	26
+[]
+
+[]: /uri
+<p>[]</p>
+<p>[]: /uri</p>
+
+552	Links	17	28
+[
+ ]
+
+[
+ ]: /uri
+<p>[
+]</p>
+<p>[
+]: /uri</p>
+
+553	Links	29	44
+[foo][]
+
+[foo]: /url "title"
+<p><a href="/url" title="title">foo</a></p>
+
+554	Links	41	57
+[*foo* bar][]
+
+[*foo* bar]: /url "title"
+<p><a href="/url" title="title"><em>foo</em> bar</a></p>
+
+555	Links	29	44
+[Foo][]
+
+[foo]: /url "title"
+<p><a href="/url" title="title">Foo</a></p>
+
+556	Links	31	47
+[foo] 
+[]
+
+[foo]: /url "title"
+<p><a href="/url" title="title">foo</a>
+[]</p>
+
+557	Links	27	44
+[foo]
+
+[foo]: /url "title"
+<p><a href="/url" title="title">foo</a></p>
+
+558	Links	39	57
+[*foo* bar]
+
+[*foo* bar]: /url "title"
+<p><a href="/url" title="title"><em>foo</em> bar</a></p>
+
+559	Links	41	59
+[[*foo* bar]]
+
+[*foo* bar]: /url "title"
+<p>[<a href="/url" title="title"><em>foo</em> bar</a>]</p>
+
+560	Links	25	36
+[[bar [foo]
+
+[foo]: /url
+<p>[[bar <a href="/url">foo</a></p>
+
+561	Links	27	44
+[Foo]
+
+[foo]: /url "title"
+<p><a href="/url" title="title">Foo</a></p>
+
+562	Links	23	34
+[foo] bar
+
+[foo]: /url
+<p><a href="/url">foo</a> bar</p>
+
+563	Links	28	13
+\[foo]
+
+[foo]: /url "title"
+<p>[foo]</p>
+
+564	Links	22	32
+[foo*]: /url
+
+*[foo*]
+<p>*<a href="/url">foo*</a></p>
+
+565	Links	38	31
+[foo][bar]
+
+[foo]: /url1
+[bar]: /url2
+<p><a href="/url2">foo</a></p>
+
+566	Links	22	31
+[foo][]
+
+[foo]: /url1
+<p><a href="/url1">foo</a></p>
+
+567	Links	22	26
+[foo]()
+
+[foo]: /url1
+<p><a href="">foo</a></p>
+
+568	Links	32	43
+[foo](not a link)
+
+[foo]: /url1
+<p><a href="/url1">foo</a>(not a link)</p>
+
+569	Links	29	35
+[foo][bar][baz]
+
+[baz]: /url
+<p>[foo]<a href="/url">bar</a></p>
+
+570	Links	43	54
+[foo][bar][baz]
+
+[baz]: /url1
+[bar]: /url2
+<p><a href="/url2">foo</a><a href="/url1">baz</a></p>
+
+571	Links	43	36
+[foo][bar][baz]
+
+[baz]: /url1
+[foo]: /url2
+<p>[foo]<a href="/url1">bar</a></p>
+
+572	Images	21	50
+![foo](/url "title")
+<p><img src="/url" alt="foo" title="title" /></p>
+
+573	Images	54	72
+![foo *bar*]
+
+[foo *bar*]: train.jpg "train & tracks"
+<p><img src="train.jpg" alt="foo bar" title="train &amp; tracks" /></p>
+
+574	Images	27	41
+![foo ![bar](/url)](/url2)
+<p><img src="/url2" alt="foo bar" /></p>
+
+575	Images	26	41
+![foo [bar](/url)](/url2)
+<p><img src="/url2" alt="foo bar" /></p>
+
+576	Images	56	72
+![foo *bar*][]
+
+[foo *bar*]: train.jpg "train & tracks"
+<p><img src="train.jpg" alt="foo bar" title="train &amp; tracks" /></p>
+
+577	Images	59	72
+![foo *bar*][foobar]
+
+[FOOBAR]: train.jpg "train & tracks"
+<p><img src="train.jpg" alt="foo bar" title="train &amp; tracks" /></p>
+
+578	Images	18	41
+![foo](train.jpg)
+<p><img src="train.jpg" alt="foo" /></p>
+
+579	Images	46	71
+My ![foo bar](/path/to/train.jpg  "title"   )
+<p>My <img src="/path/to/train.jpg" alt="foo bar" title="title" /></p>
+
+580	Images	14	35
+![foo](<url>)
+<p><img src="url" alt="foo" /></p>
+
+581	Images	10	33
+![](/url)
+<p><img src="/url" alt="" /></p>
+
+582	Images	25	36
+![foo][bar]
+
+[bar]: /url
+<p><img src="/url" alt="foo" /></p>
+
+583	Images	25	36
+![foo][bar]
+
+[BAR]: /url
+<p><img src="/url" alt="foo" /></p>
+
+584	Images	30	50
+![foo][]
+
+[foo]: /url "title"
+<p><img src="/url" alt="foo" title="title" /></p>
+
+585	Images	42	54
+![*foo* bar][]
+
+[*foo* bar]: /url "title"
+<p><img src="/url" alt="foo bar" title="title" /></p>
+
+586	Images	30	50
+![Foo][]
+
+[foo]: /url "title"
+<p><img src="/url" alt="Foo" title="title" /></p>
+
+587	Images	32	53
+![foo] 
+[]
+
+[foo]: /url "title"
+<p><img src="/url" alt="foo" title="title" />
+[]</p>
+
+588	Images	28	50
+![foo]
+
+[foo]: /url "title"
+<p><img src="/url" alt="foo" title="title" /></p>
+
+589	Images	40	54
+![*foo* bar]
+
+[*foo* bar]: /url "title"
+<p><img src="/url" alt="foo bar" title="title" /></p>
+
+590	Images	32	55
+![[foo]]
+
+[[foo]]: /url "title"
+<p>![[foo]]</p>
+<p>[[foo]]: /url &quot;title&quot;</p>
+
+591	Images	28	50
+![Foo]
+
+[foo]: /url "title"
+<p><img src="/url" alt="Foo" title="title" /></p>
+
+592	Images	29	14
+!\[foo]
+
+[foo]: /url "title"
+<p>![foo]</p>
+
+593	Images	29	45
+\![foo]
+
+[foo]: /url "title"
+<p>!<a href="/url" title="title">foo</a></p>
+
+594	Autolinks	21	59
+<http://foo.bar.baz>
+<p><a href="http://foo.bar.baz">http://foo.bar.baz</a></p>
+
+595	Autolinks	49	131
+<https://foo.bar.baz/test?q=hello&id=22&boolean>
+<p><a href="https://foo.bar.baz/test?q=hello&amp;id=22&amp;boolean">https://foo.bar.baz/test?q=hello&amp;id=22&amp;boolean</a></p>
+
+596	Autolinks	25	67
+<irc://foo.bar:2233/baz>
+<p><a href="irc://foo.bar:2233/baz">irc://foo.bar:2233/baz</a></p>
+
+597	Autolinks	21	59
+<MAILTO:FOO@BAR.BAZ>
+<p><a href="MAILTO:FOO@BAR.BAZ">MAILTO:FOO@BAR.BAZ</a></p>
+
+598	Autolinks	10	37
+<a+b+c:d>
+<p><a href="a+b+c:d">a+b+c:d</a></p>
+
+599	Autolinks	27	71
+<made-up-scheme://foo,bar>
+<p><a href="made-up-scheme://foo,bar">made-up-scheme://foo,bar</a></p>
+
+600	Autolinks	14	45
+<https://../>
+<p><a href="https://../">https://../</a></p>
+
+601	Autolinks	21	59
+<localhost:5001/foo>
+<p><a href="localhost:5001/foo">localhost:5001/foo</a></p>
+
+602	Autolinks	26	39
+<https://foo.bar/baz bim>
+<p>&lt;https://foo.bar/baz bim&gt;</p>
+
+603	Autolinks	26	75
+<https://example.com/\[\>
+<p><a href="https://example.com/%5C%5B%5C">https://example.com/\[\</a></p>
+
+604	Autolinks	22	68
+<foo@bar.example.com>
+<p><a href="mailto:foo@bar.example.com">foo@bar.example.com</a></p>
+
+605	Autolinks	31	86
+<foo+special@Bar.baz-bar0.com>
+<p><a href="mailto:foo+special@Bar.baz-bar0.com">foo+special@Bar.baz-bar0.com</a></p>
+
+606	Autolinks	24	36
+<foo\+@bar.example.com>
+<p>&lt;foo+@bar.example.com&gt;</p>
+
+607	Autolinks	3	16
+<>
+<p>&lt;&gt;</p>
+
+608	Autolinks	20	33
+< https://foo.bar >
+<p>&lt; https://foo.bar &gt;</p>
+
+609	Autolinks	8	21
+<m:abc>
+<p>&lt;m:abc&gt;</p>
+
+610	Autolinks	14	27
+<foo.bar.baz>
+<p>&lt;foo.bar.baz&gt;</p>
+
+611	Autolinks	20	27
+https://example.com
+<p>https://example.com</p>
+
+612	Autolinks	20	27
+foo@bar.example.com
+<p>foo@bar.example.com</p>
+
+613	Raw HTML	14	21
+<a><bab><c2c>
+<p><a><bab><c2c></p>
+
+614	Raw HTML	10	17
+<a/><b2/>
+<p><a/><b2/></p>
+
+615	Raw HTML	23	30
+<a  /><b2
+data="foo" >
+<p><a  /><b2
+data="foo" ></p>
+
+616	Raw HTML	64	71
+<a foo="bar" bam = 'baz <em>"</em>'
+_boolean zoop:33=zoop:33 />
+<p><a foo="bar" bam = 'baz <em>"</em>'
+_boolean zoop:33=zoop:33 /></p>
+
+617	Raw HTML	39	46
+Foo <responsive-image src="foo.jpg" />
+<p>Foo <responsive-image src="foo.jpg" /></p>
+
+618	Raw HTML	10	29
+<33> <__>
+<p>&lt;33&gt; &lt;__&gt;</p>
+
+619	Raw HTML	16	39
+<a h*#ref="hi">
+<p>&lt;a h*#ref=&quot;hi&quot;&gt;</p>
+
+620	Raw HTML	27	51
+<a href="hi'> <a href=hi'>
+<p>&lt;a href=&quot;hi'&gt; &lt;a href=hi'&gt;</p>
+
+621	Raw HTML	42	73
+< a><
+foo><bar/ >
+<foo bar=baz
+bim!bop />
+<p>&lt; a&gt;&lt;
+foo&gt;&lt;bar/ &gt;
+&lt;foo bar=baz
+bim!bop /&gt;</p>
+
+622	Raw HTML	26	39
+<a href='bar'title=title>
+<p>&lt;a href='bar'title=title&gt;</p>
+
+623	Raw HTML	12	19
+</a></foo >
+<p></a></foo ></p>
+
+624	Raw HTML	16	39
+</a href="foo">
+<p>&lt;/a href=&quot;foo&quot;&gt;</p>
+
+625	Raw HTML	49	56
+foo <!-- this is a --
+comment - with hyphens -->
+<p>foo <!-- this is a --
+comment - with hyphens --></p>
+
+626	Raw HTML	38	57
+foo <!--> foo -->
+
+foo <!---> foo -->
+<p>foo <!--> foo --&gt;</p>
+<p>foo <!---> foo --&gt;</p>
+
+627	Raw HTML	22	29
+foo <?php echo $a; ?>
+<p>foo <?php echo $a; ?></p>
+
+628	Raw HTML	24	31
+foo <!ELEMENT br EMPTY>
+<p>foo <!ELEMENT br EMPTY></p>
+
+629	Raw HTML	20	27
+foo <![CDATA[>&<]]>
+<p>foo <![CDATA[>&<]]></p>
+
+630	Raw HTML	22	29
+foo <a href="&ouml;">
+<p>foo <a href="&ouml;"></p>
+
+631	Raw HTML	18	25
+foo <a href="\*">
+<p>foo <a href="\*"></p>
+
+632	Raw HTML	14	41
+<a href="\"">
+<p>&lt;a href=&quot;&quot;&quot;&gt;</p>
+
+633	Hard line breaks	10	21
+foo  
+baz
+<p>foo<br />
+baz</p>
+
+634	Hard line breaks	9	21
+foo\
+baz
+<p>foo<br />
+baz</p>
+
+635	Hard line breaks	15	21
+foo       
+baz
+<p>foo<br />
+baz</p>
+
+636	Hard line breaks	15	21
+foo  
+     bar
+<p>foo<br />
+bar</p>
+
+637	Hard line breaks	14	21
+foo\
+     bar
+<p>foo<br />
+bar</p>
+
+638	Hard line breaks	12	30
+*foo  
+bar*
+<p><em>foo<br />
+bar</em></p>
+
+639	Hard line breaks	11	30
+*foo\
+bar*
+<p><em>foo<br />
+bar</em></p>
+
+640	Hard line breaks	14	32
+`code  
+span`
+<p><code>code   span</code></p>
+
+641	Hard line breaks	13	31
+`code\
+span`
+<p><code>code\ span</code></p>
+
+642	Hard line breaks	21	28
+<a href="foo  
+bar">
+<p><a href="foo  
+bar"></p>
+
+643	Hard line breaks	20	27
+<a href="foo\
+bar">
+<p><a href="foo\
+bar"></p>
+
+644	Hard line breaks	5	12
+foo\
+<p>foo\</p>
+
+645	Hard line breaks	6	11
+foo  
+<p>foo</p>
+
+646	Hard line breaks	9	14
+### foo\
+<h3>foo\</h3>
+
+647	Hard line breaks	10	13
+### foo  
+<h3>foo</h3>
+
+648	Soft line breaks	8	15
+foo
+baz
+<p>foo
+baz</p>
+
+649	Soft line breaks	10	15
+foo 
+ baz
+<p>foo
+baz</p>
+
+650	Textual content	16	23
+hello $.;'there
+<p>hello $.;'there</p>
+
+651	Textual content	14	21
+Foo χρῆν
+<p>Foo χρῆν</p>
+
+652	Textual content	20	27
+Multiple     spaces
+<p>Multiple     spaces</p>
+
