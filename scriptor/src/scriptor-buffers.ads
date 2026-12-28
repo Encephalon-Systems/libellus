@@ -3,8 +3,8 @@
 --  0 before the first. Every move and deletion goes a whole character at
 --  a time, so a position is never inside one. No display here: what is
 --  typed and what it does can be tested alone.
-private with Ada.Containers.Vectors;
-private with Ada.Strings.Unbounded;
+private with Scriptor.Texts;
+private with Scriptor.Undo_Logs;
 
 package Scriptor.Buffers is
 
@@ -141,33 +141,21 @@ package Scriptor.Buffers is
    function Column_Of (B : Buffer; Position : Natural) return Natural;
 
 private
-   use Ada.Strings.Unbounded;
 
    type Kind_Of_Change is (None, Typing, Other);
 
-   type Snapshot is record
-      Text           : Unbounded_String;
-      Cursor, Anchor : Natural := 0;
-      Version_Of     : Natural := 0;   --  the edit count it shows
-   end record;
-
-   package Snapshots is new Ada.Containers.Vectors (Positive, Snapshot);
-
    type Buffer is limited record
-      Data           : Unbounded_String;
+      Data           : Scriptor.Texts.Text;
       Cursor, Anchor : Natural := 0;
       Goal           : Natural := 0;        --  the column Up and Down keep to
       Has_Goal       : Boolean := False;
-      Back, Forth    : Snapshots.Vector;    --  undo and redo
+      History        : Scriptor.Undo_Logs.Log;   --  undo and redo
       Last_Change    : Kind_Of_Change := None;
       Edits          : Natural := 0;        --  the text this is: an edit count
       Next_Edit      : Natural := 0;        --  never reused, so a count is one text
       Saved_At       : Natural := 0;
       Changes        : Natural := 0;        --  for Version
       Joined_Next    : Boolean := False;    --  the next step joins the one kept before it
-      --  The bytes of the texts kept in Back (redo holds no more: it is
-      --  filled from Back).
-      Back_Bytes     : Natural := 0;
    end record;
 
 end Scriptor.Buffers;

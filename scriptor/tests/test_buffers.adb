@@ -249,9 +249,12 @@ begin
    Insert_Rule (B);
    Check ("a rule alone", Text (B) = "---" & LF);
 
-   --  Undo of a long document keeps to 64 MB, about 32 copies of 2 MB.
+   --  Undo keeps what each step changed, not the whole text: a long
+   --  document's small edits are all kept; steps that each rewrite 2 MB
+   --  are kept to 64 MB, or the last 10.
    declare
       Long  : constant String (1 .. 2 * 1024 * 1024) := [others => 'x'];
+      Other : constant String (1 .. 2 * 1024 * 1024) := [others => 'y'];
       Steps : Natural := 0;
    begin
       Load (B, "");
@@ -263,7 +266,18 @@ begin
          Undo (B);
          Steps := Steps + 1;
       end loop;
-      Check ("undo of a long text keeps to 64 MB", Steps in 30 .. 33);
+      Check ("small edits of a long text are all kept", Steps = 41 and then Text (B) = "");
+      Load (B, Long);
+      for K in 1 .. 40 loop
+         Select_All (B);
+         Insert (B, (if K mod 2 = 1 then Other else Long));
+      end loop;
+      Steps := 0;
+      while Can_Undo (B) loop
+         Undo (B);
+         Steps := Steps + 1;
+      end loop;
+      Check ("rewrites of a long text keep to 64 MB", Steps in 10 .. 17 and then Text (B) = Long);
       Load (B, "");
       for K in 1 .. 1200 loop
          Insert (B, "" & LF);

@@ -127,8 +127,16 @@ million steps) pass.
 
 Lists may be indented with tabs, counted to the next multiple of four as
 CommonMark does; a list edit turns those tabs into spaces (fenced code
-keeps its own), in the same undo step. Undo keeps up to 1000 steps and
-64 MB of earlier texts, but always the last 10.
+keeps its own), in the same undo step.
+
+The text and its undo are in SPARK and proved (`scriptor-texts`,
+`scriptor-undo_logs`: every check proved): the bytes are held on
+the heap and every change says what it does to them; undo is a log of
+changes, each keeping only what it took away and put in (so undoing an
+edit to a long document costs what the edit changed, not a copy of the
+document). It keeps 1000 steps and 64 MB of changes, and always the
+last 10. That undo gives the text back exactly is what the random edits
+check.
 
 Undo and redo, cut, copy and paste, and the usual shortcuts (Ctrl+S, Z, Y,
 B, I, U for underline, E for code, K for a link, O for the files). Saving

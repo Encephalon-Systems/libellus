@@ -1,11 +1,21 @@
+with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
+
 package body Scriptor.Buffers is
 
-   --  The most kept undo steps, and the most bytes their copies of the
-   --  text may hold together: beyond either the oldest are forgotten, but
-   --  the last 10 steps are always kept, however long the document.
-   Most_Undo  : constant := 1000;
-   Undo_Bytes : constant := 64 * 1024 * 1024;
-   Least_Undo : constant := 10;
+   use Scriptor.Texts;
+   package Logs renames Scriptor.Undo_Logs;
+
+   --  Bytes Low .. High of the text, keeping their places as their bounds.
+   function Slice (T : Scriptor.Texts.Text; Low : Positive; High : Natural) return String is
+   begin
+      if High < Low then
+         return "";   --  as Unbounded_String's Slice, which this one replaced
+      end if;
+      return R : String (Low .. High) do
+         R := Scriptor.Texts.Slice (T, Low, High);
+      end return;
+   end Slice;
 
    LF : constant Character := Character'Val (10);
 
@@ -13,7 +23,7 @@ package body Scriptor.Buffers is
    is (Character'Pos (C) in 16#80# .. 16#BF#);
 
    function Text (B : Buffer) return String is (To_String (B.Data));
-   function Length (B : Buffer) return Natural is (Ada.Strings.Unbounded.Length (B.Data));
+   function Length (B : Buffer) return Natural is (Scriptor.Texts.Length (B.Data));
    function Cursor (B : Buffer) return Natural is (B.Cursor);
    function Anchor (B : Buffer) return Natural is (B.Anchor);
    function Has_Selection (B : Buffer) return Boolean is (B.Cursor /= B.Anchor);
@@ -26,13 +36,12 @@ package body Scriptor.Buffers is
 
    procedure Load (B : in out Buffer; Text : String) is
    begin
-      B.Data := To_Unbounded_String (Text);
+      Set (B.Data, Text);
       B.Cursor := 0;
       B.Anchor := 0;
       B.Has_Goal := False;
-      B.Back.Clear;
-      B.Forth.Clear;
-      B.Back_Bytes := 0;
+      Logs.Clear (B.History);
+      B.Joined_Next := False;
       B.Last_Change := None;
       B.Next_Edit := B.Next_Edit + 1;
       B.Edits := B.Next_Edit;
@@ -266,16 +275,8 @@ package body Scriptor.Buffers is
       if B.Joined_Next then
          B.Joined_Next := False;   --  joined to the step Untab_Lists kept
       elsif not (Kind = Typing and then B.Last_Change = Typing) then
-         B.Back.Append (Snapshot'(B.Data, B.Cursor, B.Anchor, B.Edits));
-         B.Back_Bytes := B.Back_Bytes + Length (B.Data);
-         while Natural (B.Back.Length) > Least_Undo
-           and then (Natural (B.Back.Length) > Most_Undo or else B.Back_Bytes > Undo_Bytes)
-         loop
-            B.Back_Bytes := B.Back_Bytes - Length (B.Back.First_Element.Text);
-            B.Back.Delete_First;
-         end loop;
+         Logs.Start_Step (B.History, (B.Cursor, B.Anchor, B.Edits));
       end if;
-      B.Forth.Clear;
       B.Last_Change := Kind;
       B.Next_Edit := B.Next_Edit + 1;
       B.Edits := B.Next_Edit;
@@ -284,10 +285,37 @@ package body Scriptor.Buffers is
    end Remember;
 
    --  Replace bytes First + 1 .. Last with S; the cursor after S.
+   --  Bytes First + 1 .. Last become S, in the text and the undo log: as
+   --  little as differs, so a step that rewrites every line keeps only
+   --  what it changed.
+   procedure Change_Text (B : in out Buffer; First, Last : Natural; S : String) is
+      Old    : constant Natural := Last - First;   --  bytes First + 1 .. Last
+      Same_1 : Natural := 0;   --  bytes alike at the start
+      Same_2 : Natural := 0;   --  and at the end
+   begin
+      --  No copies on the stack: either may be the whole of a long document.
+      while Same_1 < Old and then Same_1 < S'Length
+        and then Element (B.Data, First + 1 + Same_1) = S (S'First + Same_1)
+      loop
+         Same_1 := Same_1 + 1;
+      end loop;
+      while Same_2 < Old - Same_1 and then Same_2 < S'Length - Same_1
+        and then Element (B.Data, Last - Same_2) = S (S'Last - Same_2)
+      loop
+         Same_2 := Same_2 + 1;
+      end loop;
+      if Old - Same_1 - Same_2 > 0 or else S'Length - Same_1 - Same_2 > 0 then
+         Logs.Record_Change (B.History, First + Same_1,
+                             Scriptor.Texts.Slice (B.Data, First + Same_1 + 1, Last - Same_2),
+                             S (S'First + Same_1 .. S'Last - Same_2));
+         Scriptor.Texts.Replace (B.Data, First + Same_1, Last - Same_2, S (S'First + Same_1 .. S'Last - Same_2));
+      end if;
+   end Change_Text;
+
    procedure Replace (B : in out Buffer; First, Last : Natural; S : String; Kind : Kind_Of_Change) is
    begin
       Remember (B, Kind);
-      Ada.Strings.Unbounded.Replace_Slice (B.Data, First + 1, Last, S);
+      Change_Text (B, First, Last, S);
       B.Cursor := First + S'Length;
       B.Anchor := B.Cursor;
    end Replace;
@@ -327,45 +355,37 @@ package body Scriptor.Buffers is
       end if;
    end Cut;
 
-   --  Back to the last state kept in Back (undoing) or Forth (redoing),
-   --  keeping this one in the other.
+   --  A step undone or done again in the text, the cursor where it was.
    procedure Restore (B : in out Buffer; Undoing : Boolean) is
-      Here : constant Snapshot := (B.Data, B.Cursor, B.Anchor, B.Edits);
-      S    : Snapshot;
+      Here : constant Logs.Mark := (B.Cursor, B.Anchor, B.Edits);
+      Was  : Logs.Mark;
    begin
       if Undoing then
-         S := B.Back.Last_Element;
-         B.Back.Delete_Last;
-         B.Back_Bytes := B.Back_Bytes - Length (S.Text);
-         B.Forth.Append (Here);
+         Logs.Undo (B.History, B.Data, Here, Was);
       else
-         S := B.Forth.Last_Element;
-         B.Forth.Delete_Last;
-         B.Back.Append (Here);
-         B.Back_Bytes := B.Back_Bytes + Length (Here.Text);
+         Logs.Redo (B.History, B.Data, Here, Was);
       end if;
-      B.Data := S.Text;
-      B.Cursor := Natural'Min (S.Cursor, Length (B));
-      B.Anchor := Natural'Min (S.Anchor, Length (B));
-      B.Edits := S.Version_Of;
+      B.Cursor := Natural'Min (Was.Cursor, Length (B));
+      B.Anchor := Natural'Min (Was.Anchor, Length (B));
+      B.Edits := Was.Version;
       B.Changes := B.Changes + 1;
       B.Last_Change := None;
       B.Has_Goal := False;
    end Restore;
 
-   function Can_Undo (B : Buffer) return Boolean is (not B.Back.Is_Empty);
-   function Can_Redo (B : Buffer) return Boolean is (not B.Forth.Is_Empty);
+   function Can_Undo (B : Buffer) return Boolean is (Logs.Can_Undo (B.History));
+   function Can_Redo (B : Buffer) return Boolean is (Logs.Can_Redo (B.History));
 
    procedure Undo (B : in out Buffer) is
    begin
-      if not B.Back.Is_Empty then
+      if Can_Undo (B) then
          Restore (B, Undoing => True);
       end if;
    end Undo;
 
    procedure Redo (B : in out Buffer) is
    begin
-      if not B.Forth.Is_Empty then
+      if Can_Redo (B) then
          Restore (B, Undoing => False);
       end if;
    end Redo;
@@ -398,14 +418,25 @@ package body Scriptor.Buffers is
 
    type Line_Array is array (Positive range <>) of Unbounded_String;
 
+   --  In one pass over the text: finding each line's start from the
+   --  text's start made this quadratic, and the toolbar asks it of the
+   --  cursor's line at every frame.
    function Lines_Of (B : Buffer; First_Line, Last_Line : Positive) return Line_Array is
-      R : Line_Array (First_Line .. Last_Line);
+      R     : Line_Array (First_Line .. Last_Line);
+      Line  : Positive := 1;
+      Start : Natural := 0;   --  the position the line begins at
+      Len   : constant Natural := Length (B);
    begin
-      for N in R'Range loop
-         --  A CR before the LF stays with its line.
-         R (N) := To_Unbounded_String
-           (Slice (B.Data, Line_First (B, N) + 1,
-                   (if N < Line_Count (B) then Line_First (B, N + 1) - 1 else Length (B))));
+      for Q in 1 .. Len + 1 loop
+         if Q > Len or else Element (B.Data, Q) = LF then
+            --  A CR before the LF stays with its line.
+            if Line in R'Range then
+               R (Line) := To_Unbounded_String (Slice (B.Data, Start + 1, Q - 1));
+            end if;
+            exit when Line >= Last_Line;
+            Line := Line + 1;
+            Start := Q;
+         end if;
       end loop;
       return R;
    end Lines_Of;
@@ -629,7 +660,7 @@ package body Scriptor.Buffers is
       Touch_First, Touch_Last : Positive;
    begin
       Touched (B, Touch_First, Touch_Last);
-      if Index (B.Data, "" & ASCII.HT) = 0 then
+      if Ada.Strings.Fixed.Index (To_String (B.Data), "" & ASCII.HT) = 0 then
          return;
       end if;
       for M in A'Range loop
@@ -680,7 +711,7 @@ package body Scriptor.Buffers is
       end loop;
       if Changed then
          Remember (B, Other);
-         B.Data := Out_Text;
+         Change_Text (B, 0, Length (B), To_String (Out_Text));
          B.Cursor := Natural'Min (Cursor, Length (B));
          B.Anchor := Natural'Min (Anchor, Length (B));
          B.Joined_Next := True;
