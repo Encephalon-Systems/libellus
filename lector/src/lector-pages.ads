@@ -5,7 +5,10 @@
 --
 --  Nothing in the document runs, and nothing is fetched. Raw HTML is shown
 --  as text, a picture as its description; a link is only shown, and
---  Link_At says where it leads.
+--  Link_At says where it leads. The exception is the few tags a CommonMark
+--  document uses for what Markdown has no syntax for (Libellus.Markup):
+--  a table is drawn as a table, <sub> and <sup> as small letters, a
+--  checkbox as a box, and so on.
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;  use Ada.Strings.Unbounded;
 with Fenestra.Geometry;      use Fenestra.Geometry;
@@ -55,6 +58,13 @@ package Lector.Pages is
    --  says it; "" when there is none there.
    function Link_At (P : Page; X, Y : Integer) return String;
 
+   --  The checkbox (<input type="checkbox">) drawn at X, Y on the page:
+   --  where its tag is in the source, bytes First .. Last, and whether it
+   --  is checked. Found is False when there is none there. An editor
+   --  ticks one by writing its tag again.
+   procedure Checkbox_At
+     (P : in out Page; X, Y : Integer; First, Last : out Natural; Checked, Found : out Boolean);
+
    ------------------------------------------------------ the page and its text
 
    --  Every character on the page that was written in the source knows
@@ -84,7 +94,7 @@ package Lector.Pages is
 
 private
 
-   type Size is (Body_Size, Title_1, Title_2, Title_3);
+   type Size is (Body_Size, Title_1, Title_2, Title_3, Small);   --  Small: <sub>, <sup>
    type Cut is (Regular, Italic, Bold, Bold_Italic, Mono, Mono_Bold);
    type Face is record
       Big : Size := Body_Size;
@@ -92,7 +102,8 @@ private
    end record;
    type Font_Table is array (Size, Cut) of Font;
 
-   type Mark_Kind is (Text, Fill_Rect, Box);
+   --  Keep: not drawn; what it covers goes onto one sheet whole (a table's row).
+   type Mark_Kind is (Text, Fill_Rect, Box, Keep);
 
    --  One thing drawn on the page.
    type Mark is record
@@ -107,6 +118,7 @@ private
       --  Inside <mark>, <u>, <s> (or <del>, <ins>): the HTML a document
       --  uses for what CommonMark has no marks for, drawn as what it means.
       Highlight, Underline, Strike : Boolean := False;
+      Rise  : Integer := 0;      --  above the line (<sup>) or, below 0, under it (<sub>)
       From  : Positive := 1;     --  a text's first in Sources: one for each byte of Words
    end record;
 
@@ -118,11 +130,18 @@ private
 
    type Style_Access is access Style;
 
+   type Checkbox_Place is record
+      First, Last : Positive := 1;   --  its tag, in the source
+      Checked     : Boolean := False;
+   end record;
+   package Checkbox_Vectors is new Ada.Containers.Vectors (Positive, Checkbox_Place);
+
    type Page is limited record
       Looks      : Style_Access := new Style;
       Fonts      : Font_Table;
       Items      : Item_Vectors.Vector;
       Links      : Link_Vectors.Vector;
+      Checkboxes : Checkbox_Vectors.Vector;
       Sources    : Source_Vectors.Vector;
       Source     : Unbounded_String;   --  what was laid out
       Laid_Width : Natural := 0;

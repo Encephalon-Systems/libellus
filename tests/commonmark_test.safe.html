@@ -231,6 +231,51 @@ Emphasis around Unicode: <em>ὕδωρ</em> and <strong>Grüße</strong>.</p>
 <p>Outside the list,</p>
 <pre><code>A tab at the start of a line is an indented code block.
 </code></pre>
+<h2>15. What GFM adds, written as HTML</h2>
+<p>GitHub Flavored Markdown adds tables, strikethrough, task lists and
+bare web addresses. A document read by any CommonMark parser writes them
+as HTML instead, which CommonMark passes through. (See <code>docs/mdeb.md</code>,
+section 6.)</p>
+<h3>Tables</h3>
+<p>A table is an HTML block, a row to a line. Look for a grid of two
+columns with a header row.</p>
+&lt;table&gt;
+&lt;thead&gt;
+&lt;tr&gt;&lt;th&gt;Field&lt;/th&gt;&lt;th&gt;Value&lt;/th&gt;&lt;/tr&gt;
+&lt;/thead&gt;
+&lt;tbody&gt;
+&lt;tr&gt;&lt;td&gt;Title&lt;/td&gt;&lt;td&gt;The Road Home&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td&gt;Author&lt;/td&gt;&lt;td&gt;&lt;em&gt;A. N. Author&lt;/em&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td&gt;Licence&lt;/td&gt;&lt;td&gt;&lt;a href=&quot;https://creativecommons.org/licenses/by/4.0/&quot;&gt;CC BY 4.0&lt;/a&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td&gt;Empty&lt;/td&gt;&lt;td&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;/tbody&gt;
+&lt;/table&gt;
+<p>Inside an HTML block Markdown is not read, so emphasis and links in a
+cell are HTML too. This cell shows its asterisks:</p>
+&lt;table&gt;
+&lt;tr&gt;&lt;td&gt;*not emphasis*&lt;/td&gt;&lt;td&gt;&lt;em&gt;emphasis&lt;/em&gt;&lt;/td&gt;&lt;/tr&gt;
+&lt;/table&gt;
+<p>A cell holding a line break:</p>
+&lt;table&gt;
+&lt;tr&gt;&lt;th&gt;Address&lt;/th&gt;&lt;/tr&gt;
+&lt;tr&gt;&lt;td&gt;1 Long Road&lt;br&gt;Westtown&lt;/td&gt;&lt;/tr&gt;
+&lt;/table&gt;
+<h3>Strikethrough, deletions and insertions</h3>
+<p>The price was &lt;s&gt;£20&lt;/s&gt; £15: struck through, still to be seen.</p>
+<p>The meeting is on &lt;del&gt;Monday&lt;/del&gt; &lt;ins&gt;Tuesday&lt;/ins&gt;: an edit, the
+deletion struck through and the insertion underlined.</p>
+<h3>Task lists</h3>
+<ul>
+<li>&lt;input type=&quot;checkbox&quot; disabled&gt; A task not yet done</li>
+<li>&lt;input type=&quot;checkbox&quot; checked disabled&gt; A task done</li>
+<li>An item that is not a task</li>
+</ul>
+<h3>Highlight, underline, subscripts and superscripts</h3>
+<p>&lt;mark&gt;Highlighted&lt;/mark&gt;, &lt;u&gt;underlined&lt;/u&gt;, H&lt;sub&gt;2&lt;/sub&gt;O, and
+E = mc&lt;sup&gt;2&lt;/sup&gt;.</p>
+<h3>Web addresses</h3>
+<p>GFM links a bare www.example.org; CommonMark does not, so it stays text.
+Written as an autolink it is a link: <a href="https://www.example.org">https://www.example.org</a>.</p>
 <h2>End</h2>
 <p>If everything above reads as its section says, the reader handles
 CommonMark.</p>

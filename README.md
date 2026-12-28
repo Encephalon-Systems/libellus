@@ -25,6 +25,7 @@ passes**, and the whole library is proved in SPARK.
 | `Libellus.Inlines` | The inline content: escapes, character references, code spans, emphasis, links and images, autolinks, raw HTML, line breaks, and link reference definitions (labels matched after Unicode case folding). Also a tree in arrays. |
 | `Libellus.Link_Syntax` | Link labels, destinations, titles and definitions, which both parsers read. |
 | `Libellus.Tags` | Recognising HTML tags and the seven kinds of HTML block start and end. |
+| `Libellus.Markup` | The few HTML tags a CommonMark document uses for what Markdown has no syntax for (tables, strikethrough, task lists, highlight, sub- and superscripts; see `docs/mdeb.md`), recognised exactly, and a table read from an HTML block into its cells, so a reader can draw them. Any other tag, or one of these with any other attribute, is not recognised. |
 | `Libellus.HTML` | Output. Always safe: raw HTML is written as text, never as markup, and a link or image to `javascript:`, `vbscript:`, `file:` or `data:` (but for PNG, GIF, JPEG and WebP pictures) goes nowhere, however its scheme is spelt. The renderer itself is the private `Libellus.HTML.Core`. |
 
 The spec's expected output contains raw HTML, so the tests compare it
@@ -32,7 +33,7 @@ through `Libellus.HTML.Conformance` (in `tests/`, not in the library), the
 only route that passes raw HTML through. No program built from `src/` can
 reach it.
 
-SPARK: everything in `src/` is proved, 1,884 checks with none left
+SPARK: everything in `src/` is proved, 2,065 checks with none left
 unproved (gnatprove 16.2, `--level=2 --timeout=20`): no run-time error
 (no index out of range, no overflow), every loop ends, and every contract
 holds. The parsers and the renderer are proved for any input within the
@@ -62,9 +63,12 @@ project so that nothing in the library can depend on them.
 [Tabula](https://github.com/Encephalon-Systems/tabula) from the blocks
 Libellus reads, not from HTML. Emphasis, code, links, references and line
 breaks are drawn as such. Nothing in a document runs, opens or is fetched:
-raw HTML is shown as text (but for `<mark>`, `<u>`, `<s>`, `<ins>` and
-`<del>` with no attributes, drawn as a highlight, an underline or a line
-through), a picture as its description, and a link is only shown. With the pointer on a link, the status bar says where it leads.
+raw HTML is shown as text, but for the tags `Libellus.Markup` knows, drawn
+as what they mean: a table as a grid, `<mark>` as a highlight, `<u>` and
+`<ins>` underlined, `<s>` and `<del>` struck through, `<sub>` and `<sup>`
+as small letters, a checkbox as a box, `<em>`, `<strong>`, `<code>`,
+`<br>` and `<a href>`. A picture is shown as its description, and a link
+is only shown. With the pointer on a link, the status bar says where it leads.
 
 On the left are the Markdown documents (`.md`, `.markdown`) of the
 document's folder. Each folder has a button (▸) that opens it in place, its
@@ -106,10 +110,11 @@ Lector's tree, and Scriptor, like Lector, never runs or fetches anything.
 
 CommonMark has no marks for underline, strike or highlight, so Scriptor
 writes them as the inline HTML a CommonMark reader keeps (`<u>`, `<s>`,
-`<mark>`), and the document stays CommonMark. Lector and Scriptor draw
-those tags, and `<ins>` and `<del>`, as what they mean when they are
-written plainly, without attributes; any other HTML is still shown as
-text.
+`<mark>`), and the document stays CommonMark; so are tables and task
+lists (see `scriptor/NOTES.md`). Lector and Scriptor draw those tags as
+what they mean; any other HTML is still shown as text. A checkbox
+(`<input type="checkbox" disabled>`) is ticked and unticked by a click on
+it, which writes its tag again, `checked` or not, as one undo step.
 
 Lists nest: Tab puts an item under the one before it and Shift+Tab takes
 it up a level (Lists: Indent more, Indent less), with the items under it;

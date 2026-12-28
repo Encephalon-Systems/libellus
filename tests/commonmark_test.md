@@ -298,6 +298,67 @@ Outside the list,
 
 	A tab at the start of a line is an indented code block.
 
+## 15. What GFM adds, written as HTML
+
+GitHub Flavored Markdown adds tables, strikethrough, task lists and
+bare web addresses. A document read by any CommonMark parser writes them
+as HTML instead, which CommonMark passes through. (See `docs/mdeb.md`,
+section 6.)
+
+### Tables
+
+A table is an HTML block, a row to a line. Look for a grid of two
+columns with a header row.
+
+<table>
+<thead>
+<tr><th>Field</th><th>Value</th></tr>
+</thead>
+<tbody>
+<tr><td>Title</td><td>The Road Home</td></tr>
+<tr><td>Author</td><td><em>A. N. Author</em></td></tr>
+<tr><td>Licence</td><td><a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></td></tr>
+<tr><td>Empty</td><td></td></tr>
+</tbody>
+</table>
+
+Inside an HTML block Markdown is not read, so emphasis and links in a
+cell are HTML too. This cell shows its asterisks:
+
+<table>
+<tr><td>*not emphasis*</td><td><em>emphasis</em></td></tr>
+</table>
+
+A cell holding a line break:
+
+<table>
+<tr><th>Address</th></tr>
+<tr><td>1 Long Road<br>Westtown</td></tr>
+</table>
+
+### Strikethrough, deletions and insertions
+
+The price was <s>£20</s> £15: struck through, still to be seen.
+
+The meeting is on <del>Monday</del> <ins>Tuesday</ins>: an edit, the
+deletion struck through and the insertion underlined.
+
+### Task lists
+
+- <input type="checkbox" disabled> A task not yet done
+- <input type="checkbox" checked disabled> A task done
+- An item that is not a task
+
+### Highlight, underline, subscripts and superscripts
+
+<mark>Highlighted</mark>, <u>underlined</u>, H<sub>2</sub>O, and
+E = mc<sup>2</sup>.
+
+### Web addresses
+
+GFM links a bare www.example.org; CommonMark does not, so it stays text.
+Written as an autolink it is a link: <https://www.example.org>.
+
 ## End
 
 If everything above reads as its section says, the reader handles

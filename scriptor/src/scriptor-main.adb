@@ -1410,8 +1410,23 @@ procedure Scriptor.Main is
                In_Files := False;
                On_Page := True;
                Goal_X := -1;
-               Page_Go (On_Column (E.X), E.Y - Page_Area.Y + Scroll, Extend => False);
-               Page_Drag := True;
+               declare
+                  First, Last   : Natural;
+                  Checked, Tick : Boolean;
+               begin
+                  Ensure_Layout;
+                  Checkbox_At (P, On_Column (E.X), E.Y - Page_Area.Y + Scroll, First, Last, Checked, Tick);
+                  if Tick then
+                     --  A checkbox is ticked or not by writing its tag again: one edit, undone as one.
+                     Place (B, First - 1);
+                     Place (B, Last, Extend => True);
+                     Insert (B, (if Checked then "<input type=""checkbox"" disabled>"
+                                 else "<input type=""checkbox"" checked disabled>"));
+                  else
+                     Page_Go (On_Column (E.X), E.Y - Page_Area.Y + Scroll, Extend => False);
+                     Page_Drag := True;
+                  end if;
+               end;
                Edited;
             elsif Edit_Area.Width > 0 and then Contains (Edit_Area, E.X, E.Y) then
                In_Files := False;
@@ -1730,7 +1745,7 @@ procedure Scriptor.Main is
       Prepare (P, Pixels);
       Set_Theme (P, Tabula.Paper);
       Font_Pixels := Pixels;
-      Mono.Load ("Noto Sans Mono", Pixels * 15 / 16);
+      Mono.Load (Code_Family, Pixels * 15 / 16);
    end Prepare_Fonts;
 
    Shot   : constant Natural := Option ("--shot");

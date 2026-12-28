@@ -1,3 +1,5 @@
+with Libellus.Entities;
+with Libellus.Markup;
 with Libellus.UTF8;
 
 package body Lector.Pages is
@@ -14,21 +16,22 @@ package body Lector.Pages is
 
    procedure Prepare (P : in out Page; Pixels : Positive) is
       Heights : constant array (Size) of Positive :=
-        [Body_Size => Pixels, Title_1 => Pixels * 7 / 4, Title_2 => Pixels * 11 / 8, Title_3 => Pixels * 9 / 8];
+        [Body_Size => Pixels, Title_1 => Pixels * 7 / 4, Title_2 => Pixels * 11 / 8, Title_3 => Pixels * 9 / 8,
+         Small => Positive'Max (1, Pixels * 3 / 4)];
       function Name (K : Cut) return String
       is (case K is
-             when Regular     => "Noto Sans",
-             when Italic      => "Noto Sans:italic",
-             when Bold        => "Noto Sans:bold",
-             when Bold_Italic => "Noto Sans:bold:italic",
-             when Mono        => "Noto Sans Mono",
-             when Mono_Bold   => "Noto Sans Mono:bold");
+             when Regular     => Default_Family,
+             when Italic      => Default_Family & ":italic",
+             when Bold        => Default_Family & ":bold",
+             when Bold_Italic => Default_Family & ":bold:italic",
+             when Mono        => Code_Family,
+             when Mono_Bold   => Code_Family & ":bold");
    begin
       Prepare (P.Looks.all, Pixels);
       for S in Size loop
          for K in Cut loop
             --  Headings are bold throughout.
-            if S = Body_Size or else K in Bold | Bold_Italic | Mono_Bold then
+            if S in Body_Size | Small or else K in Bold | Bold_Italic | Mono_Bold then
                P.Fonts (S, K).Load (Name (K), (if K in Mono | Mono_Bold then Heights (S) * 15 / 16 else Heights (S)));
             end if;
          end loop;
@@ -105,10 +108,11 @@ package body Lector.Pages is
          end loop;
          return S;
       end Shift_Above;
+      --  (A Y inside a line or kept band is that band's.)
       function Shift_Under (Y : Integer) return Integer is
       begin
          for R of Rows loop
-            if R.A >= Y then
+            if R.B > Y then
                return R.Shift;
             end if;
          end loop;
@@ -119,7 +123,7 @@ package body Lector.Pages is
          return;
       end if;
       for I of P.Items loop
-         if I.Kind = Text and then I.H > 0 then
+         if I.Kind in Text | Keep and then I.H > 0 then
             Raw.Append (Band'(I.Y, I.Y + I.H, 0));
          end if;
       end loop;
@@ -185,6 +189,9 @@ package body Lector.Pages is
       --  match is not claimed.
       Of_Text : Source_Vectors.Vector;
 
+      --  While a table's cell is laid out, positions are the source's own.
+      Direct : Boolean := False;
+
       procedure Trace_Text is
          Used : Natural := 0;
       begin
@@ -225,7 +232,8 @@ package body Lector.Pages is
       end Trace_Text;
 
       function Source_Of (T : Natural) return Natural
-      is (if T in 1 .. Natural (Of_Text.Length) and then T <= Text.Text_Used then Of_Text (T) else 0);
+      is (if Direct then (if T in Source'Range then T else 0)
+          elsif T in 1 .. Natural (Of_Text.Length) and then T <= Text.Text_Used then Of_Text (T) else 0);
 
       procedure Add (I : Mark) is
          M : Mark := I;
@@ -286,6 +294,7 @@ package body Lector.Pages is
          Span  : Boolean := False;
          Link  : Natural := 0;
          Highlight, Underline, Strike : Boolean := False;
+         Rise  : Integer := 0;
       end record;
 
       type Piece is record
@@ -320,7 +329,10 @@ package body Lector.Pages is
       --  The inlines of block Id in a column at X, W wide: words are pieces
       --  of one or more looks (a bold half and a plain one), and a line is
       --  broken at a space, or inside a word only when it alone is too wide.
-      procedure Flow (Id : Node_Id; Big : Size; Heavy : Boolean; X : Integer; W : Positive) is
+      --  With Cell_Last >= Cell_First, a table cell's HTML, Source
+      --  (Cell_First .. Cell_Last), instead of block Id's inlines.
+      procedure Flow (Id : Node_Id; Big : Size; Heavy : Boolean; X : Integer; W : Positive;
+                      Cell_First : Positive := 1; Cell_Last : Natural := 0) is
          use Libellus.Inlines;
          Normal   : constant Face := (Big, (if Heavy then Bold else Regular));
          H        : constant Positive := Line_Height (P, Normal);
@@ -342,7 +354,7 @@ package body Lector.Pages is
                   Before : constant Item_Vectors.Reference_Type := P.Items.Reference (P.Items.Last_Index);
                begin
                   if (Before.Font, Before.Paint, Before.Span, Before.Link, Before.Highlight, Before.Underline,
-                      Before.Strike) = Look
+                      Before.Strike, Before.Rise) = Look
                   then
                      Append (Before.Words, S);
                      Before.W := Before.W + Wide;
@@ -353,10 +365,11 @@ package body Lector.Pages is
                   end if;
                end;
             end if;
-            Add ((Kind => Pages.Text, Font => Look.Font, X => X + Used, Y => Y + Baseline - Ascent (P, Look.Font),
+            Add ((Kind => Pages.Text, Font => Look.Font, X => X + Used,
+                  Y => Y + Baseline - Ascent (P, Look.Font) - Look.Rise,
                   W => Wide, H => Line_Height (P, Look.Font), Words => To_Unbounded_String (S),
                   Paint => Look.Paint, Span => Look.Span, Link => Look.Link, Highlight => Look.Highlight,
-                  Underline => Look.Underline, Strike => Look.Strike, From => 1));
+                  Underline => Look.Underline, Strike => Look.Strike, Rise => Look.Rise, From => 1));
             Came_From (S'Length, T, One_Only);
             Used := Used + Wide;
             Fresh := False;
@@ -455,61 +468,209 @@ package body Lector.Pages is
 
          Slanted, Thick, Alt : Natural := 0;   --  how many of each are open
          Marked, Lined, Struck : Natural := 0;   --  <mark>, <u> or <ins>, <s> or <del>
-
-         --  A tag that only formats: open or close it and say so. Only these, written plainly, with no attributes; any
-         --  other HTML is shown as text, as always.
-         function Formatting (Tag : String) return Boolean is
-            T : String := Tag;
-         begin
-            for Ch of T loop
-               if Ch in 'A' .. 'Z' then
-                  Ch := Character'Val (Character'Pos (Ch) + 32);
-               end if;
-            end loop;
-            declare
-               Closing : constant Boolean := T'Length > 3 and then T (T'First + 1) = '/';
-               Name    : constant String :=
-                 (if T'Length >= 3 and then T (T'First) = '<' and then T (T'Last) = '>'
-                  then T (T'First + (if Closing then 2 else 1) .. T'Last - 1) else "");
-
-               procedure Count (N : in out Natural) is
-               begin
-                  N := (if Closing then (if N > 0 then N - 1 else 0) else N + 1);
-               end Count;
-            begin
-               if Name = "mark" then
-                  Count (Marked);
-               elsif Name in "u" | "ins" then
-                  Count (Lined);
-               elsif Name in "s" | "del" then
-                  Count (Struck);
-               else
-                  return False;
-               end if;
-               return True;
-            end;
-         end Formatting;
+         Coded, Raised, Lowered : Natural := 0;   --  <code>, <sup>, <sub>
          Link     : Natural := 0;
          Link_Node : Inline_Id := No_Inline;    --  the one that set Link
+         Tag_Link : Natural := 0;               --  how many <a> are open, the outer one having set Link
 
          function Look (Span, Quiet : Boolean := False) return Manner is
-            Dark : constant Boolean := Heavy or else Thick > 0;
+            Dark  : constant Boolean := Heavy or else Thick > 0;
+            Mono_Look : constant Boolean := Span or else Quiet or else Coded > 0;
+            Shift : constant Boolean := Raised > 0 or else Lowered > 0;
+            Small_Face : constant Face := (Small, Regular);
          begin
-            return (Font  => (Big, (if Span or else Quiet then (if Dark then Mono_Bold else Mono)
-                                    elsif Dark then (if Slanted > 0 then Bold_Italic else Bold)
-                                    else (if Slanted > 0 then Italic else Regular))),
+            return (Font  => ((if Shift then Small else Big),
+                              (if Mono_Look then (if Dark then Mono_Bold else Mono)
+                               elsif Dark then (if Slanted > 0 then Bold_Italic else Bold)
+                               else (if Slanted > 0 then Italic else Regular))),
                     Paint => (if Link > 0 then Th.Accent elsif Quiet or else Alt > 0 then Th.Label else Th.Ink),
-                    Span  => Span,
+                    Span  => Span or else Coded > 0,
                     Link  => Link,
                     Highlight => Marked > 0,
                     Underline => Lined > 0,
-                    Strike    => Struck > 0);
+                    Strike    => Struck > 0,
+                    --  A superscript's top at the line's; a subscript's foot a little below it.
+                    Rise => (if Raised > 0 then Ascent (P, Normal) - Ascent (P, Small_Face)
+                             elsif Lowered > 0 then -(Line_Height (P, Normal) - Baseline) / 2
+                             else 0));
          end Look;
+
+         --  One of the tags Libellus.Markup knows, at Tag (Tag'First), in the
+         --  source of the text at T: open or close what it means, or draw
+         --  it. Handled is False for any other HTML, which is shown as text.
+         procedure Format (Tag : String; T : Natural; Handled : out Boolean) is
+            use Libellus.Markup;
+            M : Libellus.Markup.Tag;
+
+            procedure Count (N : in out Natural) is
+            begin
+               N := (if M.Closing then (if N > 0 then N - 1 else 0) else N + 1);
+            end Count;
+         begin
+            Handled := False;
+            if Tag'Length = 0 or else Tag (Tag'First) /= '<' then
+               return;
+            end if;
+            Read_Tag (Tag, Tag'First, Tag'Last, M);
+            if M.Name = None or else M.Last /= Tag'Last then
+               return;
+            end if;
+            Handled := True;
+            case M.Name is
+               when Emphasis => Count (Slanted);
+               when Strong => Count (Thick);
+               when Code => Count (Coded);
+               when Libellus.Markup.Mark => Count (Marked);
+               when Underline | Inserted => Count (Lined);
+               when Libellus.Markup.Struck | Deleted => Count (Struck);
+               when Superscript => Count (Raised);
+               when Subscript => Count (Lowered);
+               when Break =>
+                  End_Word;
+                  New_Line;
+               when Checkbox =>
+                  --  Where the tag is in the source, so an editor can tick it.
+                  declare
+                     From : constant Natural := Source_Of (T);
+                     Upto : constant Natural := Source_Of (T + Tag'Length - 1);
+                  begin
+                     if From > 0 and then Upto = From + Tag'Length - 1 then
+                        P.Checkboxes.Append (Checkbox_Place'(First => From, Last => Upto, Checked => M.Checked));
+                     end if;
+                  end;
+                  Put ((if M.Checked then "☑" else "☐"), Look, T);
+                  Put (" ", Look);
+               when Anchor =>
+                  if M.Closing then
+                     if Tag_Link > 0 then
+                        Tag_Link := Tag_Link - 1;
+                        if Tag_Link = 0 and then Link_Node = No_Inline then
+                           Link := 0;
+                        end if;
+                     end if;
+                  else
+                     if Link = 0 then
+                        declare
+                           Raw   : String renames Tag (M.Href_First .. M.Href_Last);
+                           Plain : String (1 .. 4 * Raw'Length + 4) := [others => ' '];
+                           Used  : Natural := 0;
+                           I     : Positive := Raw'First;
+                        begin
+                           --  The href's character references read, as a browser reads them.
+                           while I <= Raw'Last loop
+                              declare
+                                 Semi     : Natural := 0;
+                                 One, Two : Libellus.Code_Point := 0;
+                                 Found    : Boolean := False;
+                              begin
+                                 if Raw (I) = '&' then
+                                    for K in I + 2 .. Natural'Min (Raw'Last, I + 32) loop
+                                       if Raw (K) = ';' then
+                                          Semi := K;
+                                          exit;
+                                       end if;
+                                    end loop;
+                                    if Semi > 0 then
+                                       Libellus.Entities.Lookup (Raw (I + 1 .. Semi - 1), One, Two, Found);
+                                    end if;
+                                 end if;
+                                 if Found then
+                                    declare
+                                       U : constant String := To_UTF8 (One) & (if Two /= 0 then To_UTF8 (Two) else "");
+                                    begin
+                                       Plain (Used + 1 .. Used + U'Length) := U;
+                                       Used := Used + U'Length;
+                                    end;
+                                    I := Semi + 1;
+                                 else
+                                    Used := Used + 1;
+                                    Plain (Used) := Raw (I);
+                                    I := I + 1;
+                                 end if;
+                              end;
+                           end loop;
+                           P.Links.Append (To_Unbounded_String (Plain (1 .. Used)));
+                           Link := P.Links.Last_Index;
+                        end;
+                     end if;
+                     Tag_Link := Tag_Link + 1;
+                  end if;
+               when others =>
+                  Handled := False;   --  a table's tags, outside a table
+            end case;
+         end Format;
+
+         --  A table cell's HTML: text, character references and the tags above.
+         procedure Flow_Cell is
+            I : Positive := Cell_First;
+         begin
+            while I <= Cell_Last loop
+               declare
+                  Ch : constant Character := Source (I);
+               begin
+                  if Ch = '<' then
+                     declare
+                        M : Libellus.Markup.Tag;
+                        Handled : Boolean := False;
+                        use type Libellus.Markup.Tag_Name;
+                     begin
+                        Libellus.Markup.Read_Tag (Source, I, Cell_Last, M);
+                        if M.Name /= Libellus.Markup.None then
+                           Format (Source (I .. M.Last), I, Handled);
+                        end if;
+                        if Handled then
+                           I := M.Last + 1;
+                        else
+                           Put ("<", Look, I);
+                           I := I + 1;
+                        end if;
+                     end;
+                  elsif Ch = '&' then
+                     declare
+                        Semi : Natural := 0;
+                        One, Two : Libellus.Code_Point := 0;
+                        Found : Boolean := False;
+                     begin
+                        for K in I + 1 .. Natural'Min (Cell_Last, I + 32) loop
+                           if Source (K) = ';' then
+                              Semi := K;
+                              exit;
+                           end if;
+                        end loop;
+                        if Semi > I + 1 then
+                           Libellus.Entities.Lookup (Source (I + 1 .. Semi - 1), One, Two, Found);
+                        end if;
+                        if Found then
+                           Put (To_UTF8 (One) & (if Two /= 0 then To_UTF8 (Two) else ""), Look);
+                           I := Semi + 1;
+                        else
+                           Put ("&", Look, I);
+                           I := I + 1;
+                        end if;
+                     end;
+                  else
+                     declare
+                        J : Positive := I;
+                     begin
+                        while J < Cell_Last and then Source (J + 1) not in '<' | '&' loop
+                           J := J + 1;
+                        end loop;
+                        Put (Source (I .. J), Look, I);
+                        I := J + 1;
+                     end;
+                  end if;
+               end;
+            end loop;
+         end Flow_Cell;
 
          Root     : constant Inline_Id := (if Id in Text.Root_Of'Range then Text.Root_Of (Id) else No_Inline);
          Cur      : Inline_Id := Root;
          Entering : Boolean := True;
       begin
+         if Cell_Last >= Cell_First then
+            Flow_Cell;
+            Cur := No_Inline;
+         end if;
          --  A walk with no recursion: emphasis can nest as deep as it likes.
          while Cur in Text.Nodes'Range loop
             declare
@@ -527,9 +688,14 @@ package body Lector.Pages is
                      New_Line;
                   when Code     => Put (Text.Text (N.First .. N.Last), Look (Span => True), N.First);
                   when Raw_HTML =>
-                     if not Formatting (Text.Text (N.First .. N.Last)) then
-                        Put (Text.Text (N.First .. N.Last), Look (Quiet => True), N.First);
-                     end if;
+                     declare
+                        Handled : Boolean;
+                     begin
+                        Format (Text.Text (N.First .. N.Last), N.First, Handled);
+                        if not Handled then
+                           Put (Text.Text (N.First .. N.Last), Look (Quiet => True), N.First);
+                        end if;
+                     end;
                   when Emphasis => Slanted := (if Entering then Slanted + 1 else Slanted - 1);
                   when Strong   => Thick := (if Entering then Thick + 1 else Thick - 1);
                   when Libellus.Inlines.Link | Image =>
@@ -576,6 +742,136 @@ package body Lector.Pages is
          end if;
       end Flow;
 
+      --  An HTML block that is a table and nothing else (Libellus.Markup),
+      --  drawn as one: a grid of cells, each column as wide as its widest
+      --  cell needs (narrowed in proportion when the page is too narrow),
+      --  each row as tall as its tallest cell, header rows on a ground.
+      --  False, and nothing laid out, for any other HTML block.
+      function Laid_As_Table (N : Node; X : Integer; W : Positive; Tight : Boolean) return Boolean is
+         use Libellus.Markup;
+         Most  : constant := 4_096;
+         Cells : Cell_Array (1 .. Most);
+         Count : Natural;
+         Ok    : Boolean;
+         Pad   : constant Positive := Gap / 2 + 1;
+         Rule  : constant Positive := Unit;
+      begin
+         if N.First_Line not in D.Lines'Range or else N.Last_Line not in D.Lines'Range
+           or else D.Lines (N.First_Line).First not in Source'Range
+           or else D.Lines (N.Last_Line).Last > Source'Last
+         then
+            return False;
+         end if;
+         Read_Table (Source, D.Lines (N.First_Line).First, D.Lines (N.Last_Line).Last, Cells, Count, Ok);
+         if not Ok then
+            return False;
+         end if;
+         declare
+            Columns : Positive := 1;
+            Rows    : Positive := 1;
+         begin
+            for K in 1 .. Count loop
+               Columns := Positive'Max (Columns, Cells (K).Column);
+               Rows := Positive'Max (Rows, Cells (K).Row);
+            end loop;
+            if Columns * (2 * Pad + Rule) + Rule + Columns > W then
+               return False;   --  no room even for a narrow grid: shown as written
+            end if;
+            declare
+               type Widths is array (1 .. Columns) of Natural;
+               Natural_W : Widths := [others => 0];
+               Col_W     : Widths;
+               Col_X     : Widths;
+               Inner     : constant Positive := W - Columns * (2 * Pad + Rule) - Rule;
+               Sum       : Natural := 0;
+               Table_W   : Natural;
+               Top       : constant Natural := Y;
+               K         : Positive := 1;
+            begin
+               --  What each cell would take on one line: laid out, measured, taken away.
+               for C in 1 .. Count loop
+                  declare
+                     Items_Were   : constant Ada.Containers.Count_Type := P.Items.Length;
+                     Sources_Were : constant Ada.Containers.Count_Type := P.Sources.Length;
+                     Links_Were   : constant Ada.Containers.Count_Type := P.Links.Length;
+                     Boxes_Were   : constant Ada.Containers.Count_Type := P.Checkboxes.Length;
+                     Y_Was        : constant Natural := Y;
+                     Widest       : Natural := 0;
+                  begin
+                     Direct := True;
+                     Flow (No_Node, Body_Size, Cells (C).Header, 0, 1_000_000, Cells (C).First, Cells (C).Last);
+                     Direct := False;
+                     for I in Natural (Items_Were) + 1 .. Natural (P.Items.Length) loop
+                        Widest := Natural'Max (Widest, P.Items (I).X + P.Items (I).W);
+                     end loop;
+                     P.Items.Set_Length (Items_Were);
+                     P.Sources.Set_Length (Sources_Were);
+                     P.Links.Set_Length (Links_Were);
+                     P.Checkboxes.Set_Length (Boxes_Were);
+                     Y := Y_Was;
+                     Natural_W (Cells (C).Column) := Natural'Max (Natural_W (Cells (C).Column), Widest);
+                  end;
+               end loop;
+               for C in Widths'Range loop
+                  Sum := Sum + Natural_W (C);
+               end loop;
+               for C in Widths'Range loop
+                  Col_W (C) := Natural'Max (1, (if Sum <= Inner then Natural_W (C)
+                                               else Natural_W (C) * Inner / Natural'Max (1, Sum)));
+               end loop;
+               Col_X (1) := X + Rule;
+               for C in 2 .. Columns loop
+                  Col_X (C) := Col_X (C - 1) + Col_W (C - 1) + 2 * Pad + Rule;
+               end loop;
+               Table_W := Col_X (Columns) + Col_W (Columns) + 2 * Pad + Rule - X;
+
+               Add ((Kind => Fill_Rect, X => X, Y => Top, W => Table_W, H => Rule, Paint => Th.Line, others => <>));
+               Y := Top + Rule;
+               for R in 1 .. Rows loop
+                  declare
+                     Band_Top  : constant Natural := Y - Rule;   --  with the rule above it
+                     Row_Top   : constant Natural := Y;
+                     Bottom    : Natural := Row_Top + Line_Height (P, (Body_Size, Regular)) + 2 * Pad;
+                     Ground_At : constant Positive := Natural (P.Items.Length) + 1;
+                  begin
+                     Add ((Kind => Fill_Rect, X => X, Y => Row_Top, W => Table_W, H => 0, Paint => Th.Ground,
+                           others => <>));
+                     while K <= Count and then Cells (K).Row = R loop
+                        Y := Row_Top + Pad;
+                        Direct := True;
+                        Flow (No_Node, Body_Size, Cells (K).Header, Col_X (Cells (K).Column) + Pad,
+                              Positive'Max (1, Col_W (Cells (K).Column)), Cells (K).First, Cells (K).Last);
+                        Direct := False;
+                        Bottom := Natural'Max (Bottom, Y + Pad);
+                        if Cells (K).Header then
+                           P.Items.Reference (Ground_At).H := 1;   --  a header row: on a ground
+                        end if;
+                        K := K + 1;
+                     end loop;
+                     if P.Items (Ground_At).H > 0 then
+                        P.Items.Reference (Ground_At).H := Bottom - Row_Top;
+                     end if;
+                     Y := Bottom;
+                     Add ((Kind => Fill_Rect, X => X, Y => Y, W => Table_W, H => Rule, Paint => Th.Line,
+                           others => <>));
+                     Y := Y + Rule;
+                     --  The row's column rules, and the row kept whole on a sheet.
+                     Add ((Kind => Fill_Rect, X => X, Y => Row_Top, W => Rule, H => Bottom - Row_Top,
+                           Paint => Th.Line, others => <>));
+                     for C in Widths'Range loop
+                        Add ((Kind => Fill_Rect, X => Col_X (C) + Col_W (C) + 2 * Pad, Y => Row_Top, W => Rule,
+                              H => Bottom - Row_Top, Paint => Th.Line, others => <>));
+                     end loop;
+                     Add ((Kind => Keep, X => X, Y => (if R = 1 then Top else Band_Top + Rule), W => Table_W,
+                           H => Y - (if R = 1 then Top else Band_Top + Rule), others => <>));
+                  end;
+               end loop;
+               Y := Y + (if Tight then Gap / 3 else Gap);
+            end;
+         end;
+         return True;
+      end Laid_As_Table;
+
       procedure Blocks_Of (Parent : Node_Id; X : Integer; W : Positive; Tight : Boolean; Depth : Natural);
 
       procedure One (Id : Node_Id; X : Integer; W : Positive; Tight : Boolean; Depth : Natural) is
@@ -611,33 +907,35 @@ package body Lector.Pages is
                Add ((Kind => Fill_Rect, X => X, Y => Y, W => W, H => Unit * 2, Paint => Th.Line, others => <>));
                Y := Y + Unit * 2 + Gap * 3 / 2;
             when Code_Block | HTML_Block =>
-               declare
-                  Pad : constant Positive := Gap / 2 + 1;
-                  Top : constant Natural := Y;
-                  H   : constant Positive := Line_Height (P, Code_Face);
-                  Box_At : constant Positive := Natural (P.Items.Length) + 1;
-               begin
-                  Add ((Kind => Box, X => X, Y => Top, W => W, H => 0, Paint => Th.Ground, others => <>));
-                  Y := Y + Pad;
-                  for K in N.First_Line .. N.Last_Line loop
-                     declare
-                        Where : Source_Vectors.Vector;
-                        Shown : constant String := Literal (D.Lines (K), Where);
-                     begin
-                        --  Raw HTML is text here, as everywhere in Libellus.
-                        Add ((Kind => Pages.Text, Font => Code_Face, X => X + Pad, Y => Y, W => W - 2 * Pad, H => H,
-                              Words => To_Unbounded_String (Shown),
-                              Paint => (if N.Kind = HTML_Block then Th.Label else Th.Ink), others => <>));
-                        for K2 in 1 .. Natural'Min (Natural (Where.Length), Shown'Length) loop
-                           P.Sources.Replace_Element (P.Items.Last_Element.From + K2 - 1, Where (K2));
-                        end loop;
-                     end;
-                     Y := Y + H;
-                  end loop;
-                  Y := Y + Pad;
-                  P.Items.Reference (Box_At).H := Y - Top;   --  the box, now that its height is known
-                  Y := Y + (if Tight then Gap / 3 else Gap);
-               end;
+               if N.Kind = Code_Block or else not Laid_As_Table (N, X, W, Tight) then
+                  declare
+                     Pad : constant Positive := Gap / 2 + 1;
+                     Top : constant Natural := Y;
+                     H   : constant Positive := Line_Height (P, Code_Face);
+                     Box_At : constant Positive := Natural (P.Items.Length) + 1;
+                  begin
+                     Add ((Kind => Box, X => X, Y => Top, W => W, H => 0, Paint => Th.Ground, others => <>));
+                     Y := Y + Pad;
+                     for K in N.First_Line .. N.Last_Line loop
+                        declare
+                           Where : Source_Vectors.Vector;
+                           Shown : constant String := Literal (D.Lines (K), Where);
+                        begin
+                           --  Raw HTML is text here, as everywhere in Libellus.
+                           Add ((Kind => Pages.Text, Font => Code_Face, X => X + Pad, Y => Y, W => W - 2 * Pad, H => H,
+                                 Words => To_Unbounded_String (Shown),
+                                 Paint => (if N.Kind = HTML_Block then Th.Label else Th.Ink), others => <>));
+                           for K2 in 1 .. Natural'Min (Natural (Where.Length), Shown'Length) loop
+                              P.Sources.Replace_Element (P.Items.Last_Element.From + K2 - 1, Where (K2));
+                           end loop;
+                        end;
+                        Y := Y + H;
+                     end loop;
+                     Y := Y + Pad;
+                     P.Items.Reference (Box_At).H := Y - Top;   --  the box, now that its height is known
+                     Y := Y + (if Tight then Gap / 3 else Gap);
+                  end;
+               end if;
             when Block_Quote =>
                declare
                   Top    : constant Natural := Y;
@@ -713,6 +1011,7 @@ package body Lector.Pages is
    begin
       P.Items.Clear;
       P.Links.Clear;
+      P.Checkboxes.Clear;
       P.Sources.Clear;
       P.Source := To_Unbounded_String (Source);
       Trace_Text;
@@ -733,6 +1032,33 @@ package body Lector.Pages is
       end loop;
       return "";
    end Link_At;
+
+   procedure Checkbox_At
+     (P : in out Page; X, Y : Integer; First, Last : out Natural; Checked, Found : out Boolean)
+   is
+   begin
+      First := 0;
+      Last := 0;
+      Checked := False;
+      Found := False;
+      for Box of P.Checkboxes loop
+         declare
+            CX, CY : Integer;
+            H      : Natural;
+            Shown  : Boolean;
+         begin
+            --  The box is drawn where the cursor before its tag would be, about a line high and as wide.
+            Caret (P, Box.First - 1, CX, CY, H, Shown);
+            if Shown and then X in CX .. CX + H and then Y in CY .. CY + H then
+               First := Box.First;
+               Last := Box.Last;
+               Checked := Box.Checked;
+               Found := True;
+               return;
+            end if;
+         end;
+      end loop;
+   end Checkbox_At;
 
    ------------------------------------------------- the page and its text
 
@@ -1096,6 +1422,8 @@ package body Lector.Pages is
                      end if;
                   when Fill_Rect =>
                      Paint_Rect (X, Y, I.W, I.H, I.Paint);
+                  when Keep =>
+                     null;
                   when Box =>
                      Paint_Rect (X, Y, I.W, I.H, I.Paint);
                      Paint_Rect (X, Y, I.W, P.Looks.Unit, Th.Line);

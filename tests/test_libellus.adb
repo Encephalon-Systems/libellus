@@ -12,6 +12,7 @@ with Libellus.Entities;
 with Libellus.HTML;
 with Libellus.Inlines;
 with Libellus.HTML.Conformance;
+with Libellus.Markup;
 with Libellus.UTF8;
 
 procedure Test_Libellus is
@@ -309,8 +310,97 @@ procedure Test_Libellus is
       Expect (Safely (Source) = Safe, "document: commonmark_test.md, safely");
    end Test_Document;
 
+   --  The tags a document uses for what Markdown has no syntax for, and
+   --  tables made of them: what is read, and what is left as text.
+   procedure Test_Markup is
+      use Libellus.Markup;
+
+      function Name (S : String) return Tag_Name is
+         T : Tag;
+      begin
+         Read_Tag (S, S'First, S'Last, T);
+         return (if T.Name /= None and then T.Last = S'Last then T.Name else None);
+      end Name;
+
+      function Checked (S : String) return Boolean is
+         T : Tag;
+      begin
+         Read_Tag (S, S'First, S'Last, T);
+         return T.Name = Checkbox and then T.Checked;
+      end Checked;
+
+      function Href (S : String) return String is
+         T : Tag;
+      begin
+         Read_Tag (S, S'First, S'Last, T);
+         return (if T.Name = Anchor then S (T.Href_First .. T.Href_Last) else "?");
+      end Href;
+
+      function Cells_Of (S : String) return Integer is
+         Cells : Cell_Array (1 .. 16);
+         Count : Natural;
+         Ok    : Boolean;
+      begin
+         Read_Table (S, S'First, S'Last, Cells, Count, Ok);
+         return (if Ok then Count else -1);
+      end Cells_Of;
+
+      LF : constant String := [ASCII.LF];
+      Good : constant String :=
+        "<table>" & LF & "<thead>" & LF & "<tr><th>A</th><th>B</th></tr>" & LF & "</thead>" & LF
+        & "<tbody>" & LF & "<tr><td><em>x</em> &amp; y</td><td></td></tr>" & LF & "</tbody>" & LF & "</table>";
+   begin
+      Expect (Name ("<em>") = Emphasis and then Name ("</EM>") = Emphasis and then Name ("<b>") = Strong
+              and then Name ("<del>") = Deleted and then Name ("</s >") = Struck and then Name ("<br>") = Break
+              and then Name ("<br/>") = Break and then Name ("<br />") = Break and then Name ("<sup>") = Superscript,
+              "markup: the inline tags");
+      Expect (Name ("<em class=""x"">") = None and then Name ("<span>") = None and then Name ("<script>") = None
+              and then Name ("</br>") = None and then Name ("<em/>") = None and then Name ("<em") = None
+              and then Name ("<td style=""x"">") = None,
+              "markup: other tags, and these with attributes, are not read");
+      Expect (Href ("<a href=""https://x.org/"">") = "https://x.org/" and then Href ("<a href='y'>") = "y"
+              and then Href ("<a href=z>") = "z" and then Name ("<a>") = None
+              and then Name ("<a href=""x"" onclick=""y"">") = None and then Name ("<a hrefx=""x"">") = None
+              and then Name ("<a href=""x""href=""y"">") = None,
+              "markup: an anchor has an href and nothing else");
+      Expect (Name ("<input type=""checkbox"" disabled>") = Checkbox
+              and then Checked ("<input type=""checkbox"" checked disabled>")
+              and then Checked ("<input checked type=checkbox>")
+              and then not Checked ("<input type=""checkbox"">")
+              and then Name ("<input type=""text"">") = None and then Name ("<input>") = None
+              and then Name ("<input type=""checkbox"" name=""x"">") = None and then Name ("</input>") = None,
+              "markup: a checkbox, checked or not, and nothing else");
+      Expect (Cells_Of (Good) = 4, "markup: a table, with head and body");
+      Expect (Cells_Of ("<table><tr><td>1</td></tr></table>") = 1
+              and then Cells_Of ("  <table><tr><td>a < b</td></tr></table>  ") = 1,
+              "markup: the smallest table, and a lone '<' in a cell");
+      Expect (Cells_Of ("<table></table>") = -1
+              and then Cells_Of ("<table><tr><td>1</td></tr>") = -1
+              and then Cells_Of ("<table><tr><td>1</tr></table>") = -1
+              and then Cells_Of ("<table><tr><td>1</td></tr></table><p>") = -1
+              and then Cells_Of ("<table><tr><td><table></table></td></tr></table>") = -1
+              and then Cells_Of ("<table><td>1</td></table>") = -1
+              and then Cells_Of ("<table class=""x""><tr><td>1</td></tr></table>") = -1
+              and then Cells_Of ("<div><table><tr><td>1</td></tr></table></div>") = -1,
+              "markup: what is not a table and nothing else stays text");
+      declare
+         Three : constant String := "<table><tr><th>H</th><td>x</td></tr><tr><td>y</td></tr></table>";
+         Cells : Cell_Array (1 .. 3);
+         Count : Natural;
+         Ok    : Boolean;
+      begin
+         Read_Table (Good, Good'First, Good'Last, Cells, Count, Ok);
+         Expect (not Ok, "markup: a table with more cells than room is not read");
+         Read_Table (Three, Three'First, Three'Last, Cells, Count, Ok);
+         Expect (Ok and then Count = 3 and then Cells (1).Header and then not Cells (2).Header
+                 and then Cells (2).Column = 2 and then Cells (3).Row = 2 and then Cells (3).Column = 1,
+                 "markup: each cell's row, column and kind");
+      end;
+   end Test_Markup;
+
 begin
    Test_UTF8;
+   Test_Markup;
    Test_Classes;
    Test_Entities;
    Test_Safety;

@@ -1,0 +1,75 @@
+# Scriptor: design notes
+
+Decisions about Scriptor, the Markdown editor built on Libellus. Newest
+first.
+
+## Tables (2026-12-28)
+
+Documents stay pure CommonMark. What GitHub Flavored Markdown adds is
+written as HTML, which every CommonMark viewer passes through, as
+Scriptor already writes highlight and underline:
+
+<table>
+<thead>
+<tr><th>Feature</th><th>Written as</th></tr>
+</thead>
+<tbody>
+<tr><td>Tables</td><td><code>&lt;table&gt;</code>, <code>&lt;tr&gt;</code>, <code>&lt;th&gt;</code>, <code>&lt;td&gt;</code></td></tr>
+<tr><td>Strikethrough</td><td><code>&lt;s&gt;</code> (see below)</td></tr>
+<tr><td>Task lists</td><td><code>&lt;input type="checkbox" disabled&gt;</code> in a list item</td></tr>
+<tr><td>Bare web addresses</td><td>an autolink, <code>&lt;https://…&gt;</code></td></tr>
+</tbody>
+</table>
+
+Libellus does not need a GFM parser for this: it needs to recognise a
+safe set of HTML tags (`table`, `thead`, `tbody`, `tr`, `th`, `td`,
+`s`, `del`, `ins`, `mark`, `u`, `sub`, `sup`, `input` as a disabled checkbox) so that
+Lector and Scriptor draw them, and to show any other tag as text.
+
+Strikethrough is `<s>`: it marks text that is no longer accurate but is
+left to be seen (an old price, a crossed-out item), which is what the
+button means. `<del>` and `<ins>` claim an edit history, deleted and
+inserted text, and are kept for tracked changes if Scriptor ever has
+them. Lector and Scriptor draw all three, since other people's
+documents use either (GFM's `~~text~~` becomes `<del>`).
+
+Creating and editing a table must be straightforward:
+
+- A **Table** button makes a small table (a header row and one row of two
+  cells) at the cursor, with the cursor in the first cell.
+- **Tab** moves to the next cell. Tab in the last cell of a row adds a
+  cell to that row when the row is the widest; Tab in the last cell of
+  the table adds a new row. **Shift+Tab** moves back.
+- **Enter** in a cell goes to the same cell of the next row, and adds a
+  row when there is none. (A line break inside a cell is Shift+Enter,
+  written as `<br>`.)
+- The table is as wide and as tall as its contents need: columns size to
+  their widest cell, rows to their tallest. The writer never pads or
+  aligns the HTML by hand-counted spaces; it writes one row a line (and
+  the table, head and body tags on lines of their own) so the source
+  stays readable and diffs cleanly.
+- Rows are kept rectangular: adding a cell to one row adds an empty cell
+  to every other row at the same place.
+- The metadata of a `.mdeb` book is such a table (`docs/mdeb.md`,
+  section 5), so this is also how a book's metadata is edited.
+- Removing rows and columns, and turning the first row into headers or
+  back, go under a **Table** menu, like the list and heading menus.
+
+Inside table cells, emphasis and links are written as HTML too (`<em>`,
+`<strong>`, `<a href>`): CommonMark does not read Markdown inside an
+HTML block unless blank lines separate it from the tags, so `*text*` in
+a `<td>` would show its asterisks.
+
+Example of what Scriptor writes:
+
+```html
+<table>
+<thead>
+<tr><th>Field</th><th>Value</th></tr>
+</thead>
+<tbody>
+<tr><td>Title</td><td>The Road Home</td></tr>
+<tr><td>Author</td><td><em>A. N. Author</em></td></tr>
+</tbody>
+</table>
+```
