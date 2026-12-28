@@ -6,7 +6,7 @@
 private with Scriptor.Texts;
 private with Scriptor.Undo_Logs;
 
-package Scriptor.Buffers is
+package Scriptor.Buffers with SPARK_Mode is
 
    type Buffer is limited private;
 

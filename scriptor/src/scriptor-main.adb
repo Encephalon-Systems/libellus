@@ -39,6 +39,8 @@ with Ada.Command_Line;      use Ada.Command_Line;
 with Ada.Directories;
 with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
+with Ada.Calendar;
+with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
@@ -109,7 +111,14 @@ procedure Scriptor.Main is
    In_Files   : Boolean := False;
    Files_Area : Rect := (0, 0, 0, 0);
    Edit_Area  : Rect := (0, 0, 0, 0);   --  the text, inside its panel
-   Page_Area  : Rect := (0, 0, 0, 0);
+   Page_Area  : Rect := (0, 0, 0, 0);   --  the page's text column: what Lector lays out
+   Desk_Area  : Rect := (0, 0, 0, 0);   --  the whole panel the sheets lie on
+   Font_Pixels : Positive := 16;        --  the body text's size, for the size of a sheet
+   --  The cursor blinks: shown for half a second, hidden for half, and
+   --  shown again at once when the user does anything.
+   Blink_On    : Boolean := True;
+   Blink_Time  : constant Duration := 0.53;
+   Blink_Since : Ada.Calendar.Time := Ada.Calendar.Clock;   --  the last key or click
    Pointer_X, Pointer_Y : Integer := -1;
    Dragging   : Boolean := False;
    Show_Markdown : Boolean := False;   --  the Markdown beside the page
@@ -118,8 +127,8 @@ procedure Scriptor.Main is
    Goal_X     : Integer := -1;         --  where Up and Down keep to on the page, -1 for none
    To_Caret   : Boolean := False;      --  scroll the page to the cursor when it is next drawn
 
-   --  Link and Picture ask where to, on the status bar.
-   type Asking_For is (No_Address, Link_Address, Picture_Address);
+   --  Link and Picture ask where to, on the status bar; New asks for a name.
+   type Asking_For is (No_Address, Link_Address, Picture_Address, New_Name);
    Address_For : Asking_For := No_Address;
    Address     : Fenestra.Widgets.Text_Input;
 
@@ -160,12 +169,12 @@ procedure Scriptor.Main is
 
    --  The menus' items.
    type Item is
-     (Open_Item, Save_Item, Files_Item, Quit_Item,
+     (New_Item, Open_Item, Save_Item, Files_Item, Quit_Item,
       Undo_Item, Redo_Item, Cut_Item, Copy_Item, Paste_Item, Select_All_Item,
       Bold_Item, Italic_Item, Underline_Item, Strike_Item, Highlight_Item,
       Paragraph_Item, H1_Item, H2_Item, H3_Item, H4_Item, H5_Item, H6_Item,
       Bullets_Item, Numbers_Item, No_List_Item, Indent_Item, Outdent_Item);
-   subtype File_Item is Item range Open_Item .. Quit_Item;
+   subtype File_Item is Item range New_Item .. Quit_Item;
    subtype Edit_Item is Item range Undo_Item .. Select_All_Item;
    subtype Format_Item is Item range Bold_Item .. Highlight_Item;
    subtype Style_Item is Item range Paragraph_Item .. H6_Item;
@@ -465,7 +474,7 @@ procedure Scriptor.Main is
                Mono.Draw (C, Area.X + Gutter - Gap (Look) - Mono.Width (Number (2 .. Number'Last)), Y,
                           Number (2 .. Number'Last),
                           (if N = Line_Of (B, Cursor (B)) then Look.Look.Accent else Look.Look.Line));
-               if not In_Files and then not On_Page and then N = Line_Of (B, Cursor (B)) then
+               if Blink_On and then not In_Files and then not On_Page and then N = Line_Of (B, Cursor (B)) then
                   declare
                      X : constant Integer := X0 + X_Of (N, Cursor (B));
                   begin
@@ -666,7 +675,7 @@ procedure Scriptor.Main is
 
    function Item_Label (I : Item) return String
    is (case I is
-          when Open_Item => "Open…", when Save_Item => "Save",
+          when New_Item => "New…", when Open_Item => "Open…", when Save_Item => "Save",
           when Files_Item => (if Show_Files then "Hide the files" else "Show the files"),
           when Quit_Item => "Quit",
           when Undo_Item => "Undo", when Redo_Item => "Redo", when Cut_Item => "Cut", when Copy_Item => "Copy",
@@ -679,7 +688,8 @@ procedure Scriptor.Main is
 
    function Item_Keys (I : Item) return String
    is (case I is
-          when Open_Item => "Ctrl+O", when Save_Item => "Ctrl+S", when Quit_Item => "Esc",
+          when New_Item => "Ctrl+N", when Open_Item => "Ctrl+O", when Save_Item => "Ctrl+S",
+          when Quit_Item => "Esc",
           when Indent_Item => "Tab", when Outdent_Item => "Shift+Tab",
           when Undo_Item => "Ctrl+Z", when Redo_Item => "Ctrl+Y", when Cut_Item => "Ctrl+X",
           when Copy_Item => "Ctrl+C", when Paste_Item => "Ctrl+V", when Select_All_Item => "Ctrl+A",
@@ -763,6 +773,51 @@ procedure Scriptor.Main is
       end if;
    end Show_The_Files;
 
+   procedure Ask_New is
+   begin
+      Menu_Open := False;
+      Address_For := New_Name;
+      Address := (others => <>);
+   end Ask_New;
+
+   --  A new, empty document named Name in the folder the files show, made
+   --  on the disk at once so it is in the list. ".md" is added when the
+   --  name has no extension of Markdown's. A name already taken opens that
+   --  document rather than emptying it.
+   procedure Make_New (Typed_Name : String) is
+      package SIO renames Ada.Streams.Stream_IO;
+      Trimmed : constant String := Ada.Strings.Fixed.Trim (Typed_Name, Ada.Strings.Both);
+      function Ends (S, Tail : String) return Boolean
+      is (S'Length >= Tail'Length and then S (S'Last - Tail'Length + 1 .. S'Last) = Tail);
+      Name : constant String :=
+        (if Ends (Trimmed, ".md") or else Ends (Trimmed, ".markdown") then Trimmed else Trimmed & ".md");
+      Full : constant String :=
+        (if Trimmed /= "" and then Trimmed (Trimmed'First) = '/' then Name
+         else Lector.Tree.Folder_Of (Files) & "/" & Name);
+      F : SIO.File_Type;
+   begin
+      if Trimmed = "" then
+         return;
+      end if;
+      if Ada.Directories.Exists (Full) then
+         Open_Document (Full);
+         Note_Is := To_Unbounded_String (Ada.Directories.Simple_Name (Full) & " was there already: it is opened");
+         return;
+      end if;
+      SIO.Create (F, SIO.Out_File, Full);
+      SIO.Close (F);
+      Lector.Tree.Load (Files, Lector.Tree.Folder_Of (Files));
+      Lector.Tree.Reveal (Files, Ada.Directories.Full_Name (Full));
+      Open_Document (Full);
+      Note_Is := To_Unbounded_String ("Made " & Ada.Directories.Simple_Name (Full));
+   exception
+      when E : others =>
+         if SIO.Is_Open (F) then
+            SIO.Close (F);
+         end if;
+         Note_Is := To_Unbounded_String ("Not made" & Reason (E));
+   end Make_New;
+
    --  Leaving, asking first when there are unsaved changes.
    procedure Quit (Leave : in out Boolean) is
    begin
@@ -780,6 +835,7 @@ procedure Scriptor.Main is
          return;
       end if;
       case I is
+         when New_Item => Ask_New;
          when Open_Item => Show_The_Files;
          when Save_Item => Save;
          when Files_Item =>
@@ -895,8 +951,8 @@ procedure Scriptor.Main is
       elsif Length (Note_Is) > 0 then
          return To_String (Note_Is);
       elsif Length (Path) = 0 then
-         return (if Files.Rows.Is_Empty then "No Markdown files here: start Scriptor with a new file's name"
-                 else "Choose a document on the left");
+         return (if Files.Rows.Is_Empty then "No Markdown files here: Ctrl+N makes one"
+                 else "Choose a document on the left, or Ctrl+N for a new one");
       elsif In_Files then
          return "Up, Down: choose   Enter: open   Esc: back to the text";
       elsif D /= null and then D.Result /= Parsed then
@@ -1029,7 +1085,9 @@ procedure Scriptor.Main is
             end if;
          end if;
 
-         --  The page.
+         --  The page: US Letter sheets, 8.5 by 11 inches with an inch of
+         --  margin, as large as at 96 dots an inch, smaller when the panel
+         --  is, on the panel as on a desk.
          declare
             Page_X : constant Natural := (if Show_Markdown then Rest_X + Half + G else Rest_X);
             Bar_W  : constant Positive := G;
@@ -1039,38 +1097,77 @@ procedure Scriptor.Main is
             Panel (Look.all, C, Area, "PAGE", Inside,
                    Focused => On_Page and then not In_Files and then Length (Path) > 0);
             Page_Area := (0, 0, 0, 0);
+            Desk_Area := (0, 0, 0, 0);
             if Length (Path) > 0 and then Valid (Inside) and then Inside.Width > 0 and then Inside.Height > 0 then
                Read_Again;
-               Page_Area := Inside;
-               if Laid_Width (P) /= Inside.Width then
-                  Lay_Out (P, To_String (Source), D.all, Text.all, Inside.Width);
-               end if;
-               Page_Shown := Inside.Height;
-               if Follow then
-                  --  As far down the page as the cursor is down the text.
-                  Scroll := Natural
-                    (Long_Long_Integer (Natural'Max (0, Height (P) - Page_Shown))
-                     * Long_Long_Integer (Line_Of (B, Cursor (B)) - 1)
-                     / Long_Long_Integer (Positive'Max (1, Line_Count (B) - 1)));
-               end if;
-               if To_Caret then
-                  To_Caret := False;
-                  declare
-                     X, Y  : Integer;
-                     H     : Natural;
-                     Found : Boolean;
-                  begin
-                     Caret (P, Cursor (B), X, Y, H, Found);
-                     if Y < Scroll then
-                        Scroll := Natural'Max (0, Y - H);
-                     elsif Y + H > Scroll + Page_Shown then
-                        Scroll := Y + 2 * H - Page_Shown;
-                     end if;
-                  end;
-               end if;
-               Scroll := Natural'Min (Scroll, Natural'Max (0, Height (P) - Page_Shown));
-               Draw_Editing (P, C, Inside, Scroll, Selection_First (B), Selection_Last (B), Cursor (B),
-                             Cursor_Shown => On_Page and then not In_Files);
+               declare
+                  Desk    : constant Positive := 2 * G;   --  around and between the sheets
+                  Full_W  : constant Positive := 816 * Font_Pixels / 16;
+                  Sheet_W : constant Positive :=
+                    Positive'Max (1, Integer'Min (Full_W, Inside.Width - 2 * Desk));
+                  Sheet_H : constant Positive := Sheet_W * 110 / 85;
+                  Margin  : constant Natural := Sheet_W * 10 / 85;
+                  Sheet_X : constant Integer := Inside.X + Integer'Max (0, (Inside.Width - Sheet_W) / 2);
+                  Step    : constant Positive := Sheet_H + Desk;
+                  --  Lector keeps two gaps beside its text and one above
+                  --  it; the column is widened by them, to stay an inch in.
+                  Column  : constant Positive := Positive'Max (1, Sheet_W - 2 * Margin) + 4 * G;
+                  Saved   : constant Rect := C.Clip;
+               begin
+                  Page_Area := (Sheet_X + Margin - 2 * G, Inside.Y, Column, Inside.Height);
+                  Desk_Area := Inside;
+                  Set_Sheets (P, Top => Desk + Integer'Max (0, Margin - G),
+                              Text_Height => Natural'Max (1, Sheet_H - 2 * Margin + G), Step => Step);
+                  if Laid_Width (P) /= Page_Area.Width then
+                     Lay_Out (P, To_String (Source), D.all, Text.all, Page_Area.Width);
+                  end if;
+                  Page_Shown := Inside.Height;
+                  if Follow then
+                     --  As far down the page as the cursor is down the text.
+                     Scroll := Natural
+                       (Long_Long_Integer (Natural'Max (0, Height (P) - Page_Shown))
+                        * Long_Long_Integer (Line_Of (B, Cursor (B)) - 1)
+                        / Long_Long_Integer (Positive'Max (1, Line_Count (B) - 1)));
+                  end if;
+                  if To_Caret then
+                     To_Caret := False;
+                     declare
+                        X, Y  : Integer;
+                        H     : Natural;
+                        Found : Boolean;
+                     begin
+                        Caret (P, Cursor (B), X, Y, H, Found);
+                        if Y < Scroll then
+                           Scroll := Natural'Max (0, Y - H);
+                        elsif Y + H > Scroll + Page_Shown then
+                           Scroll := Y + 2 * H - Page_Shown;
+                        end if;
+                     end;
+                  end if;
+                  Scroll := Natural'Min (Scroll, Natural'Max (0, Height (P) - Page_Shown));
+                  --  The sheets, behind the text, each with a shadow.
+                  C.Set_Clip (Intersection (Saved, Inside));
+                  for K in 0 .. Sheets (P) - 1 loop
+                     declare
+                        Y : constant Integer := Inside.Y + Desk + K * Step - Scroll;
+                        --  X, Top .. Bottom - 1, cut to the panel: Rect holds no negative place.
+                        procedure Fill (X, Top, Bottom : Integer; Paint : Tabula.Color) is
+                           T : constant Integer := Integer'Max (Top, Inside.Y);
+                           U : constant Integer := Integer'Min (Bottom, Inside.Y + Inside.Height);
+                        begin
+                           if U > T then
+                              C.Fill ((X, T, Sheet_W, U - T), Paint);
+                           end if;
+                        end Fill;
+                     begin
+                        Fill (Sheet_X + 3, Y + 3, Y + 3 + Sheet_H, Look.Look.Ground);
+                        Fill (Sheet_X, Y, Y + Sheet_H, Tabula.Paper.Surface);
+                     end;
+                  end loop;
+                  C.Set_Clip (Saved);
+               end;
+               Draw_Editing (P, C, Page_Area, Scroll, Selection_First (B), Selection_Last (B), Cursor (B),
+                             Cursor_Shown => Blink_On and then On_Page and then not In_Files);
                Scrollbar (Look.all, C, (Area.X + Area.Width + G / 2, Body_Area.Y, Bar_W, Body_Area.Height),
                           Height (P), Page_Shown, Scroll);
             end if;
@@ -1083,15 +1180,23 @@ procedure Scriptor.Main is
       if Address_For /= No_Address then
          declare
             Ask   : constant String :=
-              (if Address_For = Link_Address then "LINK TO" else "PICTURE FROM");
+              (case Address_For is
+                  when Link_Address => "LINK TO", when Picture_Address => "PICTURE FROM",
+                  when others => "NEW DOCUMENT");
             Row   : constant Rect := (0, All_Of.Height - Bars, All_Of.Width, Bars);
             Lead  : constant Natural := Look.Bold.Width (Ask) + 3 * G;
          begin
-            Bar (Look.all, C, Row, Ask, "Enter: put it in   Esc: no");
+            Bar (Look.all, C, Row, Ask,
+                 (if Address_For /= New_Name then "Enter: put it in   Esc: no"
+                  elsif Modified (B) then "Unsaved changes are lost: Ctrl+S keeps them   Enter: make it   Esc: no"
+                  else "Enter: make it   Esc: no"));
             Field (Look.all, C, (Lead, Row.Y + 2, Natural'Max (1, All_Of.Width * 2 / 3 - Lead), Bars - 4),
                    Address, Focused => True,
-                   Hint => (if Address_For = Link_Address then "an address: https://... or another document"
-                            else "where the picture is: a file or an address"));
+                   Hint => (case Address_For is
+                               when Link_Address => "an address: https://... or another document",
+                               when Picture_Address => "where the picture is: a file or an address",
+                               when others => "its name, such as notes.md, in "
+                                              & Ada.Directories.Simple_Name (Lector.Tree.Folder_Of (Files))));
          end;
          return;
       end if;
@@ -1129,9 +1234,31 @@ procedure Scriptor.Main is
       Asked := Nothing_Waits;
    end Choose;
 
+   --  The pointer's look where it is: the text beam over text one can
+   --  click into, the arrow elsewhere (a menu over the text is not text).
+   function Pointer_Look return Pointer_Shape is
+     (if Pointer_X < 0
+         or else Address_For /= No_Address
+         or else (Menu_Open and then Contains (Menu_Area, Pointer_X, Pointer_Y))
+         or else (for some A in Action => Contains (Buttons (A), Pointer_X, Pointer_Y))
+      then Arrow
+      elsif (Desk_Area.Width > 0 and then Contains (Desk_Area, Pointer_X, Pointer_Y))
+         or else (Edit_Area.Width > 0 and then Contains (Edit_Area, Pointer_X, Pointer_Y))
+      then Text_Beam
+      else Arrow);
+
+   --  X on the screen as a place across the page's text column: a click
+   --  in a sheet's margin, or beside the sheet, goes to the nearest text.
+   function On_Column (X : Integer) return Integer
+   is (Integer'Max (0, Integer'Min (Page_Area.Width - 1, X - Page_Area.X)));
+
    procedure Handle (E : Event; Leave : in out Boolean) is
       Editing : constant Boolean := not In_Files and then Length (Path) > 0;
    begin
+      if E.Kind = Pointer_Moved then
+         Pointer_X := E.X;   --  also while a menu is open: for the pointer's look
+         Pointer_Y := E.Y;
+      end if;
       if E.Kind in Key_Press | Typed | Button_Down then
          Note_Is := Null_Unbounded_String;
          if Asked /= Nothing_Waits
@@ -1147,6 +1274,8 @@ procedure Scriptor.Main is
             Fenestra.Widgets.Insert (Address, To_String (E.Text));
          elsif E.Ctrl and then E.Letter = 'v' then
             Fenestra.Widgets.Insert (Address, Clipboard);
+         elsif E.Ctrl and then E.Letter = 's' and then Address_For = New_Name then
+            Save;
          else
             case E.Pressed is
                when Escape => Address_For := No_Address;
@@ -1154,7 +1283,11 @@ procedure Scriptor.Main is
                   declare
                      Where : constant String := Fenestra.Widgets.Take (Address);
                   begin
-                     if Where /= "" then
+                     if Address_For = New_Name then
+                        Address_For := No_Address;
+                        Make_New (Where);
+                        return;
+                     elsif Where /= "" then
                         if Address_For = Link_Address then
                            Insert_Link (B, Where);
                         else
@@ -1243,7 +1376,7 @@ procedure Scriptor.Main is
             Pointer_X := E.X;
             Pointer_Y := E.Y;
             if Page_Drag and then Page_Area.Width > 0 then
-               Page_Go (E.X - Page_Area.X, E.Y - Page_Area.Y + Scroll, Extend => True);
+               Page_Go (On_Column (E.X), E.Y - Page_Area.Y + Scroll, Extend => True);
                Edited;
             end if;
             if Dragging and then Edit_Area.Width > 0 then
@@ -1273,11 +1406,11 @@ procedure Scriptor.Main is
                      Choose (I);
                   end if;
                end;
-            elsif Page_Area.Width > 0 and then Contains (Page_Area, E.X, E.Y) then
+            elsif Desk_Area.Width > 0 and then Contains (Desk_Area, E.X, E.Y) then
                In_Files := False;
                On_Page := True;
                Goal_X := -1;
-               Page_Go (E.X - Page_Area.X, E.Y - Page_Area.Y + Scroll, Extend => False);
+               Page_Go (On_Column (E.X), E.Y - Page_Area.Y + Scroll, Extend => False);
                Page_Drag := True;
                Edited;
             elsif Edit_Area.Width > 0 and then Contains (Edit_Area, E.X, E.Y) then
@@ -1305,7 +1438,7 @@ procedure Scriptor.Main is
             if Files_Area.Width > 0 and then Contains (Files_Area, Pointer_X, Pointer_Y) then
                Files.Top := Natural'Max (1, Files.Top - Integer (E.Up_By * 3.0));
                Files.Cursor := Natural'Min (Natural'Max (Files.Cursor, Files.Top), Files.Rows.Last_Index);
-            elsif Page_Area.Width > 0 and then Contains (Page_Area, Pointer_X, Pointer_Y) then
+            elsif Desk_Area.Width > 0 and then Contains (Desk_Area, Pointer_X, Pointer_Y) then
                Follow := False;
                Scroll := Natural'Max (0, Scroll - Integer (E.Up_By * 3.0 * Float (Mono.Line_Height)));
             else
@@ -1322,6 +1455,8 @@ procedure Scriptor.Main is
                Open_Menu (File_Button);
             elsif E.Ctrl and then E.Letter = 'o' then
                Show_The_Files;
+            elsif E.Ctrl and then E.Letter = 'n' then
+               Ask_New;
             elsif E.Ctrl and then E.Letter = 's' then
                Save;
                Asked := Nothing_Waits;
@@ -1593,12 +1728,16 @@ procedure Scriptor.Main is
    procedure Prepare_Fonts (Pixels : Positive) is
    begin
       Prepare (P, Pixels);
+      Set_Theme (P, Tabula.Paper);
+      Font_Pixels := Pixels;
       Mono.Load ("Noto Sans Mono", Pixels * 15 / 16);
    end Prepare_Fonts;
 
    Shot   : constant Natural := Option ("--shot");
    Frames : Natural := (if Option ("--frames") in 1 .. Argument_Count - 1
                         then Natural'Value (Argument (Option ("--frames") + 1)) else Natural'Last);
+   --  A test's run of so many frames: Frames counts down, so it cannot say.
+   Counted : constant Boolean := Option ("--frames") in 1 .. Argument_Count - 1;
 begin
    if Option ("--help") > 0 then
       Usage;
@@ -1670,12 +1809,24 @@ begin
          Show (Win, C);
          Frames := Frames - 1;
          declare
-            E : Event := Next (Win, (if Frames < Natural'Last then 0.05 else 60.0));
+            --  By the clock, not by events: a window is sent events of its
+            --  own (shown again after each frame) that are not the user's.
+            Half  : constant Long_Long_Integer := Long_Long_Integer (Blink_Time * 1000);   --  in ms
+            function Since return Long_Long_Integer
+            is (Long_Long_Integer (Ada.Calendar."-" (Ada.Calendar.Clock, Blink_Since) * 1000));
+            Left  : constant Duration := Duration (Half - Since mod Half) / 1000;
+            E     : Event := Next (Win, (if Counted then 0.05 else Left + 0.005));
          begin
             while E.Kind /= Nothing and then not Leave loop
+               if E.Kind in Key_Press | Typed | Button_Down then
+                  Blink_Since := Ada.Calendar.Clock;
+               end if;
                Handle (E, Leave);
                E := Next (Win, 0.0);
             end loop;
+            --  Shown in the even half-seconds since the last key; a test's shots keep it shown.
+            Blink_On := Counted or else (Since / Half) mod 2 = 0;
+            Set_Pointer (Win, Pointer_Look);
          end;
       end loop;
    end;

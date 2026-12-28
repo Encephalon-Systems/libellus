@@ -1,7 +1,7 @@
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 
-package body Scriptor.Buffers is
+package body Scriptor.Buffers with SPARK_Mode is
 
    use Scriptor.Texts;
    package Logs renames Scriptor.Undo_Logs;
@@ -66,6 +66,7 @@ package body Scriptor.Buffers is
       end if;
       Q := Q - 1;
       while Q > 0 and then Is_Continuation (Element (B.Data, Q + 1)) loop
+         pragma Loop_Variant (Decreases => Q);
          Q := Q - 1;
       end loop;
       return Q;
@@ -79,6 +80,7 @@ package body Scriptor.Buffers is
       end if;
       Q := Q + 1;
       while Q < Length (B) and then Is_Continuation (Element (B.Data, Q + 1)) loop
+         pragma Loop_Variant (Increases => Q);
          Q := Q + 1;
       end loop;
       return Q;
@@ -88,6 +90,7 @@ package body Scriptor.Buffers is
       Q : Natural := P;
    begin
       while Q > 0 and then Element (B.Data, Q) /= LF loop
+         pragma Loop_Variant (Decreases => Q);
          Q := Q - 1;
       end loop;
       return Q;
@@ -97,6 +100,7 @@ package body Scriptor.Buffers is
       Q : Natural := P;
    begin
       while Q < Length (B) and then Element (B.Data, Q + 1) /= LF loop
+         pragma Loop_Variant (Increases => Q);
          Q := Q + 1;
       end loop;
       --  A line ending in CR LF ends before the CR.
@@ -262,6 +266,7 @@ package body Scriptor.Buffers is
       P : Natural := Natural'Min (Position, Length (B));
    begin
       while P > 0 and then P < Length (B) and then Is_Continuation (Element (B.Data, P + 1)) loop
+         pragma Loop_Variant (Decreases => P);
          P := P - 1;
       end loop;
       Go (B, P, Extend);
@@ -487,6 +492,7 @@ package body Scriptor.Buffers is
       Text_From := L'First;
       Level := 0;
       while I <= L'Last and then I - L'First < 3 and then L (I) = ' ' loop
+         pragma Loop_Variant (Increases => I);
          I := I + 1;
       end loop;
       if I > L'Last then
@@ -497,6 +503,7 @@ package body Scriptor.Buffers is
       begin
          if L (I) = '#' then
             while J <= L'Last and then L (J) = '#' and then J - I < 7 loop
+               pragma Loop_Variant (Increases => J);
                J := J + 1;
             end loop;
             if J - I <= 6 and then (J > L'Last or else Is_Space (L (J)) or else L (J) = ASCII.CR) then
@@ -510,6 +517,7 @@ package body Scriptor.Buffers is
             end if;
          elsif L (I) in '0' .. '9' then
             while J <= L'Last and then L (J) in '0' .. '9' and then J - I < 9 loop
+               pragma Loop_Variant (Increases => J);
                J := J + 1;
             end loop;
             if J <= L'Last and then L (J) in '.' | ')' and then (J = L'Last or else Is_Space (L (J + 1))) then
@@ -567,6 +575,7 @@ package body Scriptor.Buffers is
       S : Natural := 0;
    begin
       while S < L'Length and then L (L'First + S) in ' ' | ASCII.HT loop
+         pragma Loop_Variant (Increases => S);
          S := S + 1;
       end loop;
       return S;
@@ -596,6 +605,7 @@ package body Scriptor.Buffers is
             if not Blank (L) then
                --  Out of every item whose text this line does not reach.
                while Top > 0 and then S < Columns (Top) loop
+                  pragma Loop_Variant (Decreases => Top);
                   Top := Top - 1;
                end loop;
             end if;
@@ -627,8 +637,12 @@ package body Scriptor.Buffers is
       end loop;
    end Marks_In;
 
+   --  The same, without whether the line is inside a list. Its contract
+   --  keeps gnatprove 16.2 from inlining it into callers, where it stops
+   --  on an internal error.
    procedure Marks_In (A : Line_Array; N : Positive; Kind : out Mark_Found; Text_From : out Positive;
                        Level : out Heading_Level; Indent : out Natural)
+   with Global => null
    is
       Inside : Boolean;
    begin
@@ -639,6 +653,7 @@ package body Scriptor.Buffers is
       I : Positive := L'First;
    begin
       while I <= L'Last and then L (I) = ' ' loop
+         pragma Loop_Variant (Increases => I);
          I := I + 1;
       end loop;
       return I + 2 <= L'Last and then L (I .. I + 2) = "```";
@@ -832,6 +847,7 @@ package body Scriptor.Buffers is
             J : Natural := I;
          begin
             while J <= L'Last and then L (J) in '0' .. '9' loop
+               pragma Loop_Variant (Increases => J);
                J := J + 1;
             end loop;
             if J > I and then J - I <= 9 then
@@ -874,6 +890,7 @@ package body Scriptor.Buffers is
             begin
                --  Never inside a character.
                while Into > 0 and then Into < L'Length and then Is_Continuation (L (L'First + Into)) loop
+                  pragma Loop_Variant (Decreases => Into);
                   Into := Into - 1;
                end loop;
                At_Pos := Length (Joined) + Into;
@@ -982,6 +999,7 @@ package body Scriptor.Buffers is
                   J : Positive := I;
                begin
                   while J <= Text'Last and then Text (J) in '0' .. '9' loop
+                     pragma Loop_Variant (Increases => J);
                      J := J + 1;
                   end loop;
                   A (F) := To_Unbounded_String (Text (Text'First .. I - 1) & "1" & Text (J .. Text'Last));
@@ -1248,7 +1266,9 @@ package body Scriptor.Buffers is
             Put_Range (B, F, L, Lines (F + 1 .. L - 1), Keep_Selection => True);
          else
             declare
-               Fenced : Line_Array (F .. L + 2);
+               Top    : constant Positive := F;
+               Bottom : constant Positive := L;
+               Fenced : Line_Array (Top .. Bottom + 2);
             begin
                Fenced (F) := To_Unbounded_String ("```");
                Fenced (F + 1 .. L + 1) := Lines;
@@ -1282,16 +1302,20 @@ package body Scriptor.Buffers is
       Last := Selection_Last (B);
       if First = Last then
          while First > 0 and then Is_Word (S (First)) loop
+            pragma Loop_Variant (Decreases => First);
             First := First - 1;
          end loop;
          while Last < S'Length and then Is_Word (S (Last + 1)) loop
+            pragma Loop_Variant (Increases => Last);
             Last := Last + 1;
          end loop;
       else
          while First < Last and then (Is_Space (S (First + 1)) or else S (First + 1) in ASCII.LF | ASCII.CR) loop
+            pragma Loop_Variant (Increases => First);
             First := First + 1;
          end loop;
          while Last > First and then (Is_Space (S (Last)) or else S (Last) in ASCII.LF | ASCII.CR) loop
+            pragma Loop_Variant (Decreases => Last);
             Last := Last - 1;
          end loop;
       end if;
@@ -1307,9 +1331,11 @@ package body Scriptor.Buffers is
       Before := 0;
       After := 0;
       while First - Before > 0 and then S (First - Before) = Ch loop
+         pragma Loop_Variant (Increases => Before);
          Before := Before + 1;
       end loop;
       while Last + After < S'Length and then S (Last + After + 1) = Ch loop
+         pragma Loop_Variant (Increases => After);
          After := After + 1;
       end loop;
    end Runs;
@@ -1347,11 +1373,13 @@ package body Scriptor.Buffers is
       Open_At := 0;
       Close_At := 0;
       while I <= First loop
+         pragma Loop_Variant (Increases => I);
          if S (I) = Ch and then (I = 1 or else S (I - 1) /= '\') then
             declare
                J : Natural := I;
             begin
                while J < First and then S (J + 1) = Ch loop
+                  pragma Loop_Variant (Increases => J);
                   J := J + 1;
                end loop;
                if Counts (Kind, J - I + 1) then
@@ -1369,11 +1397,13 @@ package body Scriptor.Buffers is
       end if;
       I := Last + 1;
       while I <= Line_End loop
+         pragma Loop_Variant (Increases => I);
          if S (I) = Ch and then S (I - 1) /= '\' then
             declare
                J : Natural := I;
             begin
                while J < Line_End and then S (J + 1) = Ch loop
+                  pragma Loop_Variant (Increases => J);
                   J := J + 1;
                end loop;
                if Counts (Kind, J - I + 1) then
@@ -1682,6 +1712,7 @@ package body Scriptor.Buffers is
       begin
          --  Closing marks and closing tags (</mark>) only.
          while Only and then I <= Rest'Last loop
+            pragma Loop_Variant (Increases => I);
             if Rest (I) in '*' | '_' | '`' then
                I := I + 1;
             else
@@ -1748,12 +1779,14 @@ package body Scriptor.Buffers is
                      Digits_End : Positive := L'First;
                   begin
                      while L (Digits_End) not in '0' .. '9' loop
+                        pragma Loop_Variant (Increases => Digits_End);
                         Digits_End := Digits_End + 1;
                      end loop;
                      declare
                         First_Digit : constant Positive := Digits_End;
                      begin
                         while L (Digits_End) in '0' .. '9' loop
+                           pragma Loop_Variant (Increases => Digits_End);
                            Digits_End := Digits_End + 1;
                         end loop;
                         declare
@@ -1817,6 +1850,7 @@ package body Scriptor.Buffers is
       end if;
       --  Up over the line feeds and blank lines to the text before.
       while Q > 0 and then S (Q) in ASCII.LF | ASCII.CR | ' ' | ASCII.HT loop
+         pragma Loop_Variant (Decreases => Q);
          Q := Q - 1;
       end loop;
       if Q < B.Cursor then
@@ -1840,6 +1874,7 @@ package body Scriptor.Buffers is
       Q : Natural := B.Cursor;
    begin
       while Q < S'Length and then S (Q + 1) in ASCII.LF | ASCII.CR | ' ' | ASCII.HT loop
+         pragma Loop_Variant (Increases => Q);
          Q := Q + 1;
       end loop;
       if Q = B.Cursor then

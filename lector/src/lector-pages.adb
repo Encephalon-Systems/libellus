@@ -45,6 +45,119 @@ package body Lector.Pages is
    end Forget_Layout;
    function Height (P : Page) return Natural is (P.Height);
 
+   procedure Set_Theme (P : in out Page; T : Theme) is
+   begin
+      P.Colours := T;
+      P.Laid_Width := 0;   --  the colours are in the laid-out marks
+   end Set_Theme;
+
+   procedure Set_Sheets (P : in out Page; Top, Text_Height, Step : Natural) is
+   begin
+      if Top /= P.Sheet_Top or else Text_Height /= P.Sheet_Text or else Step /= P.Sheet_Step then
+         P.Sheet_Top := Top;
+         P.Sheet_Text := Text_Height;
+         P.Sheet_Step := Step;
+         P.Laid_Width := 0;
+      end if;
+   end Set_Sheets;
+
+   function Sheets (P : Page) return Positive
+   is (if P.Sheet_Step = 0 or else P.Height <= P.Sheet_Top then 1
+       else (P.Height - P.Sheet_Top - 1) / P.Sheet_Step + 1);
+
+   --  Y, a line H high, moved to the top of the next sheet's text when it
+   --  would not fit on its own sheet's.
+   function Onto_Sheet (P : Page; Y : Integer; H : Natural) return Integer is
+   begin
+      if P.Sheet_Step = 0 or else Y < P.Sheet_Top or else H > P.Sheet_Text then
+         return Y;
+      end if;
+      declare
+         K        : constant Natural := (Y - P.Sheet_Top) / P.Sheet_Step;
+         Text_End : constant Integer := P.Sheet_Top + K * P.Sheet_Step + P.Sheet_Text;
+      begin
+         return (if Y + H > Text_End then P.Sheet_Top + (K + 1) * P.Sheet_Step else Y);
+      end;
+   end Onto_Sheet;
+
+   --  Lay the long page onto sheets: the lines (text that overlaps is one
+   --  line), top to bottom, each moved down past the gap between two
+   --  sheets when it would be cut by it. A box or rule goes down with the
+   --  first line at or under its top, and grows over the gaps it crosses.
+   procedure Paginate (P : in out Page) is
+      type Band is record
+         A, B  : Integer := 0;   --  its top and bottom, laid out long
+         Shift : Integer := 0;   --  how far it went down
+      end record;
+      function "<" (L, R : Band) return Boolean is (L.A < R.A);
+      package Band_Vectors is new Ada.Containers.Vectors (Positive, Band);
+      package Sorting is new Band_Vectors.Generic_Sorting;
+      Raw, Rows : Band_Vectors.Vector;
+      Shift     : Integer := P.Sheet_Top;
+
+      --  The shift of the last line at or above Y, and of the first at or under it.
+      function Shift_Above (Y : Integer) return Integer is
+         S : Integer := P.Sheet_Top;
+      begin
+         for R of Rows loop
+            exit when R.A > Y;
+            S := R.Shift;
+         end loop;
+         return S;
+      end Shift_Above;
+      function Shift_Under (Y : Integer) return Integer is
+      begin
+         for R of Rows loop
+            if R.A >= Y then
+               return R.Shift;
+            end if;
+         end loop;
+         return Shift;
+      end Shift_Under;
+   begin
+      if P.Sheet_Step = 0 then
+         return;
+      end if;
+      for I of P.Items loop
+         if I.Kind = Text and then I.H > 0 then
+            Raw.Append (Band'(I.Y, I.Y + I.H, 0));
+         end if;
+      end loop;
+      Sorting.Sort (Raw);
+      for R of Raw loop
+         if not Rows.Is_Empty and then R.A < Rows.Last_Element.B then
+            Rows (Rows.Last_Index).B := Integer'Max (Rows.Last_Element.B, R.B);
+         else
+            Rows.Append (R);
+         end if;
+      end loop;
+      for R of Rows loop
+         declare
+            Y0 : constant Integer := R.A + Shift;
+            Y1 : constant Integer := Onto_Sheet (P, Y0, R.B - R.A);
+         begin
+            Shift := Shift + (Y1 - Y0);
+            R.Shift := Shift;
+         end;
+      end loop;
+      for I of P.Items loop
+         if I.Kind = Text then
+            I.Y := I.Y + Shift_Above (I.Y);
+         else
+            declare
+               Top_Y : constant Integer := I.Y + Shift_Under (I.Y);
+               Bot_Y : constant Integer := I.Y + I.H + Shift_Above (I.Y + I.H - 1);
+            begin
+               I.Y := Top_Y;
+               I.H := Natural'Max (I.H, Bot_Y - Top_Y);
+            end;
+         end if;
+      end loop;
+      --  The page ends with its last sheet.
+      P.Height := P.Height + Shift;
+      P.Height := P.Sheet_Top + Sheets (P) * P.Sheet_Step;
+   end Paginate;
+
    ------------------------------------------------------------ the faces
 
    function Line_Height (P : Page; F : Face) return Positive is (P.Fonts (F.Big, F.Is_A).Line_Height);
@@ -60,7 +173,7 @@ package body Lector.Pages is
    procedure Lay_Out (P : in out Page; Source : String; D : Document;
                       Text : Libellus.Inlines.Content; Width : Positive)
    is
-      Th   : constant Theme := P.Looks.Look;
+      Th   : constant Theme := P.Colours;
       Gap  : constant Positive := Tabula.Widgets.Gap (P.Looks.all);
       Unit : constant Positive := P.Looks.Unit;
       Y    : Natural := Gap;
@@ -607,6 +720,7 @@ package body Lector.Pages is
          One (1, Gap * 2, Positive'Max (1, Width - Gap * 4), Tight => False, Depth => 0);
       end if;
       P.Height := Y + Gap;
+      Paginate (P);
       P.Laid_Width := Width;
    end Lay_Out;
 
@@ -661,7 +775,7 @@ package body Lector.Pages is
       end Put_At;
    begin
       X := Gap * 2;
-      Y := Gap;
+      Y := Gap + (if P.Sheet_Step > 0 then P.Sheet_Top else 0);
       H := (if P.Fonts (Body_Size, Regular).Line_Height > 0 then P.Fonts (Body_Size, Regular).Line_Height else 16);
       Found := False;
       for Index in P.Items.First_Index .. P.Items.Last_Index loop
@@ -713,7 +827,26 @@ package body Lector.Pages is
             end loop;
             if Feeds >= 1 then
                X := Gap * 2;
-               Y := Y + H + (if Feeds >= 2 then Gap else 0);
+               Y := Onto_Sheet (P, Y + H + (if Feeds >= 2 then Gap else 0), H);
+            else
+               --  Spaces typed at the end of a line are not shown (the
+               --  page is CommonMark's, which drops them), but the cursor
+               --  goes past them, so that a space is seen to be typed.
+               declare
+                  I      : constant Mark := P.Items (Prior_Item);
+                  Spaces : Natural := 0;
+               begin
+                  for K in Prior_End + 1 .. Natural'Min (Position, Text_Of'Last) loop
+                     if Text_Of (K) = ' ' then
+                        Spaces := Spaces + 1;
+                     elsif Text_Of (K) = ASCII.HT then
+                        Spaces := Spaces + 4;
+                     end if;
+                  end loop;
+                  if Spaces > 0 then
+                     X := X + Spaces * P.Fonts (I.Font.Big, I.Font.Is_A).Width (" ");
+                  end if;
+               end;
             end if;
          end;
       end if;
@@ -861,7 +994,7 @@ package body Lector.Pages is
      (P : in out Page; C : in out Canvas; Area : Rect; Scroll : Natural;
       Sel_First, Sel_Last : Natural; Position : Natural; Cursor_Shown : Boolean)
    is
-      Th     : constant Theme := P.Looks.Look;
+      Th     : constant Theme := P.Colours;
       Saved  : constant Rect := C.Clip;
       Bottom : constant Integer := Area.Y + Area.Height;
       Unit   : constant Positive := P.Looks.Unit;
@@ -872,8 +1005,17 @@ package body Lector.Pages is
         (Third (Th.Surface.R, Th.Line.R), Third (Th.Surface.G, Th.Line.G), Third (Th.Surface.B, Th.Line.B));
       --  A highlighter's ground: the theme's warm colour, dimmed so that
       --  the text on it still reads.
+      --  On a light page the highlighter is the warm colour as it is.
+      Light : constant Boolean := Natural (Th.Surface.G) > Natural (Th.Ink.G);
       Highlight_Ground : constant Color :=
-        (Byte (Natural (Th.Warm.R) * 2 / 5), Byte (Natural (Th.Warm.G) * 2 / 5), Byte (Natural (Th.Warm.B) * 2 / 5));
+        (if Light then Th.Warm
+         else (Byte (Natural (Th.Warm.R) * 2 / 5), Byte (Natural (Th.Warm.G) * 2 / 5),
+               Byte (Natural (Th.Warm.B) * 2 / 5)));
+
+      --  A selection: white letters on the accent's blue, or on navy on a dark page.
+      Selection_Ground : constant Color := (if Light then Th.Accent else (40, 62, 100));
+      Selected_Ink     : constant Color := (255, 255, 255);
+      Sel_Left, Sel_Right : Integer := 0;   --  the selected part of the text being drawn
 
       --  R on the screen, cut to the area; nothing when none of it shows.
       procedure Paint_Rect (X, Y, W, H : Integer; Paint : Color) is
@@ -896,6 +1038,8 @@ package body Lector.Pages is
             if Y + Integer (I.H) >= Area.Y and then Y < Bottom then
                case I.Kind is
                   when Text =>
+                     Sel_Left := 0;
+                     Sel_Right := 0;
                      if I.Span then
                         Paint_Rect (X - Unit, Y, I.W + 2 * Unit, I.H, Span_Ground);
                      end if;
@@ -921,12 +1065,29 @@ package body Lector.Pages is
                                  Left  : constant Natural := Prefix_Width (P, I, From - 1);
                                  Right : constant Natural := Prefix_Width (P, I, Upto);
                               begin
-                                 Paint_Rect (X + Left, Y, Right - Left, I.H, (40, 62, 100));
+                                 Paint_Rect (X + Left, Y, Right - Left, I.H, Selection_Ground);
+                                 Sel_Left := X + Left;
+                                 Sel_Right := X + Right;
                               end;
                            end if;
                         end;
                      end if;
                      P.Fonts (I.Font.Big, I.Font.Is_A).Draw (C, X, Y, To_String (I.Words), I.Paint);
+                     --  The selected letters again, white on the selection.
+                     if Sel_Right > Sel_Left then
+                        declare
+                           Lft : constant Integer := Integer'Max (Sel_Left, Area.X);
+                           Rgt : constant Integer := Integer'Min (Sel_Right, Area.X + Area.Width);
+                           Top : constant Integer := Integer'Max (Y, Area.Y);
+                           Bas : constant Integer := Integer'Min (Y + I.H, Bottom);
+                        begin
+                           if Rgt > Lft and then Bas > Top then
+                              C.Set_Clip (Intersection (Intersection (Saved, Area), (Lft, Top, Rgt - Lft, Bas - Top)));
+                              P.Fonts (I.Font.Big, I.Font.Is_A).Draw (C, X, Y, To_String (I.Words), Selected_Ink);
+                              C.Set_Clip (Intersection (Saved, Area));
+                           end if;
+                        end;
+                     end if;
                      if I.Link > 0 or else I.Underline then
                         Paint_Rect (X, Y + Ascent (P, I.Font) + 2 * Unit, I.W, Unit, I.Paint);
                      end if;

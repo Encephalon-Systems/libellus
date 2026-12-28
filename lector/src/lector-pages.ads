@@ -30,6 +30,19 @@ package Lector.Pages is
                       Text : Libellus.Inlines.Content; Width : Positive);
 
    function Laid_Width (P : Page) return Natural;   --  0 until laid out
+
+   --  The colours the page is drawn in: Institutional unless set.
+   procedure Set_Theme (P : in out Page; T : Theme);
+
+   --  Lay the page out on sheets, as for printing: the first sheet's text
+   --  begins Top pixels down, each sheet holds Text_Height pixels of it,
+   --  and the next sheet's text begins Step pixels below. A line is never
+   --  cut between two sheets; it goes to the next one. A Step of 0 (the
+   --  default) is one long page. Takes effect at the next Lay_Out.
+   procedure Set_Sheets (P : in out Page; Top, Text_Height, Step : Natural)
+   with Pre => Step = 0 or else Step > Text_Height;
+   --  How many sheets the page takes: 1 when it is not laid on sheets.
+   function Sheets (P : Page) return Positive;
    --  Lay out again at the next Lay_Out, as for another document.
    procedure Forget_Layout (P : in out Page);
    function Height (P : Page) return Natural;       --  of the whole page
@@ -114,6 +127,8 @@ private
       Source     : Unbounded_String;   --  what was laid out
       Laid_Width : Natural := 0;
       Height     : Natural := 0;
+      Colours    : Theme := Institutional;
+      Sheet_Top, Sheet_Text, Sheet_Step : Natural := 0;   --  Set_Sheets'
    end record;
 
 end Lector.Pages;
