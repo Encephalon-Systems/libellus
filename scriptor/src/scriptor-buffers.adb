@@ -1,7 +1,11 @@
 package body Scriptor.Buffers is
 
-   --  The most kept undo steps: beyond them the oldest is forgotten.
-   Most_Undo : constant := 1000;
+   --  The most kept undo steps, and the most bytes their copies of the
+   --  text may hold together: beyond either the oldest are forgotten, but
+   --  the last 10 steps are always kept, however long the document.
+   Most_Undo  : constant := 1000;
+   Undo_Bytes : constant := 64 * 1024 * 1024;
+   Least_Undo : constant := 10;
 
    LF : constant Character := Character'Val (10);
 
@@ -28,6 +32,7 @@ package body Scriptor.Buffers is
       B.Has_Goal := False;
       B.Back.Clear;
       B.Forth.Clear;
+      B.Back_Bytes := 0;
       B.Last_Change := None;
       B.Next_Edit := B.Next_Edit + 1;
       B.Edits := B.Next_Edit;
@@ -258,11 +263,17 @@ package body Scriptor.Buffers is
    procedure Remember (B : in out Buffer; Kind : Kind_Of_Change) is
    begin
       --  Typing run on from typing is one step to undo, until a new line.
-      if not (Kind = Typing and then B.Last_Change = Typing) then
-         if Natural (B.Back.Length) >= Most_Undo then
-            B.Back.Delete_First;
-         end if;
+      if B.Joined_Next then
+         B.Joined_Next := False;   --  joined to the step Untab_Lists kept
+      elsif not (Kind = Typing and then B.Last_Change = Typing) then
          B.Back.Append (Snapshot'(B.Data, B.Cursor, B.Anchor, B.Edits));
+         B.Back_Bytes := B.Back_Bytes + Length (B.Data);
+         while Natural (B.Back.Length) > Least_Undo
+           and then (Natural (B.Back.Length) > Most_Undo or else B.Back_Bytes > Undo_Bytes)
+         loop
+            B.Back_Bytes := B.Back_Bytes - Length (B.Back.First_Element.Text);
+            B.Back.Delete_First;
+         end loop;
       end if;
       B.Forth.Clear;
       B.Last_Change := Kind;
@@ -325,11 +336,13 @@ package body Scriptor.Buffers is
       if Undoing then
          S := B.Back.Last_Element;
          B.Back.Delete_Last;
+         B.Back_Bytes := B.Back_Bytes - Length (S.Text);
          B.Forth.Append (Here);
       else
          S := B.Forth.Last_Element;
          B.Forth.Delete_Last;
          B.Back.Append (Here);
+         B.Back_Bytes := B.Back_Bytes + Length (Here.Text);
       end if;
       B.Data := S.Text;
       B.Cursor := Natural'Min (S.Cursor, Length (B));
@@ -506,12 +519,34 @@ package body Scriptor.Buffers is
 
    ------------------------------------------------------------ lists
 
+   --  The column after the first Bytes bytes of L, a tab going on to the
+   --  next multiple of 4 as CommonMark counts it.
+   function Column_After (L : String; Bytes : Natural) return Natural is
+      C : Natural := 0;
+   begin
+      for I in L'First .. L'First + Bytes - 1 loop
+         exit when I > L'Last;
+         C := (if L (I) = ASCII.HT then C + 4 - C mod 4 else C + 1);
+      end loop;
+      return C;
+   end Column_After;
+
+   --  The spaces and tabs before L's text: in bytes, and as a column.
+   function Lead_Bytes (L : String) return Natural is
+      S : Natural := 0;
+   begin
+      while S < L'Length and then L (L'First + S) in ' ' | ASCII.HT loop
+         S := S + 1;
+      end loop;
+      return S;
+   end Lead_Bytes;
+
    --  A line's marks as Libellus reads them inside the lists above it: in
    --  an item, a line's marks may stand up to three spaces past where the
    --  item's text begins, so a nested item can be indented any depth.
    --  Indent is the spaces before the marks; Text_From as in Leading.
    procedure Marks_In (A : Line_Array; N : Positive; Kind : out Mark_Found; Text_From : out Positive;
-                       Level : out Heading_Level; Indent : out Natural)
+                       Level : out Heading_Level; Indent : out Natural; Inside : out Boolean)
    is
       Columns : array (1 .. 100) of Natural := [others => 0];   --  where open items' text begins
       Top     : Natural := 0;
@@ -520,14 +555,13 @@ package body Scriptor.Buffers is
       Level := 0;
       Indent := 0;
       Text_From := 1;
+      Inside := False;
       for M in A'First .. N loop
          declare
-            L : constant String := To_String (A (M));
-            S : Natural := 0;
+            L  : constant String := To_String (A (M));
+            Sb : constant Natural := Lead_Bytes (L);
+            S  : constant Natural := Column_After (L, Sb);   --  a tab is to the next 4
          begin
-            while S < L'Length and then L (L'First + S) = ' ' loop
-               S := S + 1;
-            end loop;
             if not Blank (L) then
                --  Out of every item whose text this line does not reach.
                while Top > 0 and then S < Columns (Top) loop
@@ -541,25 +575,117 @@ package body Scriptor.Buffers is
                   F    : Positive := L'First;
                   Lv   : Heading_Level := 0;
                begin
-                  if S < L'Length and then S >= Base and then S - Base <= 3 then
-                     Leading (L (L'First + S .. L'Last), K, F, Lv);
+                  if Sb < L'Length and then S >= Base and then S - Base <= 3 then
+                     Leading (L (L'First + Sb .. L'Last), K, F, Lv);
                   end if;
                   if M = N then
                      Kind := K;
                      Text_From := (if K = No_Mark then L'First else F);
                      Level := Lv;
                      Indent := S;
+                     Inside := Top > 0 or else K in Bullet_Mark | Number_Mark;
                      return;
                   end if;
                   if K in Bullet_Mark | Number_Mark and then Top < Columns'Last then
                      Top := Top + 1;
-                     Columns (Top) := F - L'First;
+                     Columns (Top) := Column_After (L, F - L'First);
                   end if;
                end;
             end if;
          end;
       end loop;
    end Marks_In;
+
+   procedure Marks_In (A : Line_Array; N : Positive; Kind : out Mark_Found; Text_From : out Positive;
+                       Level : out Heading_Level; Indent : out Natural)
+   is
+      Inside : Boolean;
+   begin
+      Marks_In (A, N, Kind, Text_From, Level, Indent, Inside);
+   end Marks_In;
+
+   function Is_Fence (L : String) return Boolean is
+      I : Positive := L'First;
+   begin
+      while I <= L'Last and then L (I) = ' ' loop
+         I := I + 1;
+      end loop;
+      return I + 2 <= L'Last and then L (I .. I + 2) = "```";
+   end Is_Fence;
+
+   --  Before a list is edited, the tabs before the text of its lines are
+   --  made spaces to the same column (what CommonMark reads them as), so
+   --  the edit can count columns in bytes; so are the tabs of the lines
+   --  the edit is to (those the selection touches), which become items.
+   --  Fenced code is left alone. The change is undone with the edit after it.
+   procedure Untab_Lists (B : in out Buffer) is
+      A        : constant Line_Array := Lines_Of (B, 1, Line_Count (B));
+      Out_Text : Unbounded_String;
+      Changed  : Boolean := False;
+      Fenced   : Boolean := False;
+      Cursor   : Natural := B.Cursor;
+      Anchor   : Natural := B.Anchor;
+      Was_At   : Natural := 0;   --  where the line began in the old text
+      Touch_First, Touch_Last : Positive;
+   begin
+      Touched (B, Touch_First, Touch_Last);
+      if Index (B.Data, "" & ASCII.HT) = 0 then
+         return;
+      end if;
+      for M in A'Range loop
+         declare
+            L      : constant String := To_String (A (M));
+            Sb     : constant Natural := Lead_Bytes (L);
+            Kind   : Mark_Found;
+            From   : Positive;
+            Level  : Heading_Level;
+            Indent : Natural;
+            Inside : Boolean := False;
+            New_At : constant Natural := Length (Out_Text);
+            Tabbed : constant Boolean := (for some I in L'First .. L'First + Sb - 1 => L (I) = ASCII.HT);
+            S      : constant Natural := Column_After (L, Sb);
+
+            --  An old position on this line, in the new text.
+            function Moved (P : Natural) return Natural
+            is (if not Inside then New_At + (P - Was_At)
+                elsif P - Was_At <= Sb then New_At + Column_After (L, P - Was_At)
+                else New_At + S + (P - Was_At - Sb));
+         begin
+            if Is_Fence (L) then
+               Fenced := not Fenced;
+            elsif Tabbed and then not Blank (L) then
+               if not Fenced then
+                  Marks_In (A, M, Kind, From, Level, Indent, Inside);
+               end if;
+               --  The lines edited are, fenced or not: the edit counts in bytes.
+               Inside := Inside or else M in Touch_First .. Touch_Last;
+            end if;
+            if B.Cursor in Was_At .. Was_At + L'Length then
+               Cursor := Moved (B.Cursor);
+            end if;
+            if B.Anchor in Was_At .. Was_At + L'Length then
+               Anchor := Moved (B.Anchor);
+            end if;
+            if Inside then
+               Append (Out_Text, [1 .. S => ' '] & L (L'First + Sb .. L'Last));
+               Changed := True;
+            else
+               Append (Out_Text, L);
+            end if;
+            if M < A'Last then
+               Append (Out_Text, LF);
+            end if;
+            Was_At := Was_At + L'Length + 1;
+         end;
+      end loop;
+      if Changed then
+         Remember (B, Other);
+         B.Data := Out_Text;
+         B.Cursor := Natural'Min (Cursor, Length (B));
+         B.Anchor := Natural'Min (Anchor, Length (B));
+         B.Joined_Next := True;
+      end if;
+   end Untab_Lists;
 
    function Is_Item (A : Line_Array; N : Positive) return Boolean is
       Kind   : Mark_Found;
@@ -571,18 +697,15 @@ package body Scriptor.Buffers is
       return Kind in Bullet_Mark | Number_Mark;
    end Is_Item;
 
-   function Spaces (L : String) return Natural is
-      S : Natural := 0;
-   begin
-      while S < L'Length and then L (L'First + S) = ' ' loop
-         S := S + 1;
-      end loop;
-      return S;
-   end Spaces;
+   --  The column L's text begins at (in bytes too, once Untab_Lists has
+   --  made the list's tabs spaces).
+   function Spaces (L : String) return Natural is (Column_After (L, Lead_Bytes (L)));
 
    function Item_Indent (A : Line_Array; N : Positive) return Natural is (Spaces (To_String (A (N))));
 
-   --  Where the text of item N begins, counted from 0 at the line's start.
+   --  Where the text of item N begins, counted from 0 at the line's start:
+   --  after a heading's or an item's marks, as Bare takes them away; a
+   --  quote's stay with the text, so another line's begins at 0.
    function Text_Column (A : Line_Array; N : Positive) return Natural is
       Kind   : Mark_Found;
       From   : Positive;
@@ -590,7 +713,7 @@ package body Scriptor.Buffers is
       Indent : Natural;
    begin
       Marks_In (A, N, Kind, From, Level, Indent);
-      return From - 1;
+      return (if Kind in Heading_Mark | Bullet_Mark | Number_Mark then From - 1 else 0);
    end Text_Column;
 
    --  The last line of item N with what is under it: the lines after it
@@ -713,12 +836,16 @@ package body Scriptor.Buffers is
          end if;
          if M = Line then
             declare
-               L      : constant String := To_String (A (M));
+               L          : constant String := To_String (A (M));
                Column_Max : constant Natural :=
                  L'Length - (if L'Length > 0 and then L (L'Last) = ASCII.CR then 1 else 0);
+               Into       : Natural := Natural'Min (Column_Max, Text_Column (A, M) + Natural'Max (0, Column));
             begin
-               At_Pos := Length (Joined)
-                 + Natural'Min (Column_Max, Text_Column (A, M) + Natural'Max (0, Column));
+               --  Never inside a character.
+               while Into > 0 and then Into < L'Length and then Is_Continuation (L (L'First + Into)) loop
+                  Into := Into - 1;
+               end loop;
+               At_Pos := Length (Joined) + Into;
             end;
          end if;
          Append (Joined, A (M));
@@ -793,7 +920,7 @@ package body Scriptor.Buffers is
       Put_All (B, A, Line, Column, N, Last);
    end Move_Items;
 
-   procedure Indent_Item (B : in out Buffer) is
+   procedure Indent_Item_Spaced (B : in out Buffer) is
       F, L : Positive;
       A    : Line_Array := Lines_Of (B, 1, Line_Count (B));
    begin
@@ -832,9 +959,16 @@ package body Scriptor.Buffers is
             Move_Items (B, A, F, L, By);
          end;
       end;
+   end Indent_Item_Spaced;
+
+   procedure Indent_Item (B : in out Buffer) is
+   begin
+      Untab_Lists (B);
+      Indent_Item_Spaced (B);
+      B.Joined_Next := False;
    end Indent_Item;
 
-   procedure Outdent_Item (B : in out Buffer) is
+   procedure Outdent_Item_Spaced (B : in out Buffer) is
       F, L : Positive;
       A    : Line_Array := Lines_Of (B, 1, Line_Count (B));
    begin
@@ -848,9 +982,16 @@ package body Scriptor.Buffers is
       begin
          Move_Items (B, A, F, L, To - Item_Indent (A, F));
       end;
+   end Outdent_Item_Spaced;
+
+   procedure Outdent_Item (B : in out Buffer) is
+   begin
+      Untab_Lists (B);
+      Outdent_Item_Spaced (B);
+      B.Joined_Next := False;
    end Outdent_Item;
 
-   procedure Make_List (B : in out Buffer; Kind : List_Kind) is
+   procedure Make_List_Spaced (B : in out Buffer; Kind : List_Kind) is
       F, L   : Positive;
       A      : Line_Array := Lines_Of (B, 1, Line_Count (B));
       Line   : Positive;
@@ -890,9 +1031,16 @@ package body Scriptor.Buffers is
          end;
       end loop;
       Put_All (B, A, Line, Column, F, L);
+   end Make_List_Spaced;
+
+   procedure Make_List (B : in out Buffer; Kind : List_Kind) is
+   begin
+      Untab_Lists (B);
+      Make_List_Spaced (B, Kind);
+      B.Joined_Next := False;
    end Make_List;
 
-   procedure Remove_List (B : in out Buffer) is
+   procedure Remove_List_Spaced (B : in out Buffer) is
       F, L   : Positive;
       A      : Line_Array := Lines_Of (B, 1, Line_Count (B));
       Line   : Positive;
@@ -950,6 +1098,13 @@ package body Scriptor.Buffers is
                   F + (if F >= First then Boolean'Pos (Before) else 0),
                   L + Boolean'Pos (Before) + (if L > Last then Boolean'Pos (After) else 0));
       end;
+   end Remove_List_Spaced;
+
+   procedure Remove_List (B : in out Buffer) is
+   begin
+      Untab_Lists (B);
+      Remove_List_Spaced (B);
+      B.Joined_Next := False;
    end Remove_List;
 
    procedure Set_Heading (B : in out Buffer; Level : Heading_Level) is
@@ -1050,15 +1205,6 @@ package body Scriptor.Buffers is
          Put_Lines (B, Lines, Keep_Selection => F /= L);
       end;
    end Toggle_Quote;
-
-   function Is_Fence (L : String) return Boolean is
-      I : Positive := L'First;
-   begin
-      while I <= L'Last and then L (I) = ' ' loop
-         I := I + 1;
-      end loop;
-      return I + 2 <= L'Last and then L (I .. I + 2) = "```";
-   end Is_Fence;
 
    procedure Toggle_Code_Block (B : in out Buffer) is
       F, L : Positive;
@@ -1467,7 +1613,7 @@ package body Scriptor.Buffers is
       return Fences mod 2 = 1;
    end In_Code_Block;
 
-   procedure Page_Enter (B : in out Buffer) is
+   procedure Page_Enter_Spaced (B : in out Buffer) is
    begin
       if Has_Selection (B) then
          Replace (B, Selection_First (B), Selection_Last (B), "", Other);
@@ -1594,6 +1740,13 @@ package body Scriptor.Buffers is
                Replace (B, Selection_First (B), Selection_Last (B), LF & LF, Other);
          end case;
       end;
+   end Page_Enter_Spaced;
+
+   procedure Page_Enter (B : in out Buffer) is
+   begin
+      Untab_Lists (B);
+      Page_Enter_Spaced (B);
+      B.Joined_Next := False;
    end Page_Enter;
 
    function At_Block_Start (B : Buffer) return Boolean is

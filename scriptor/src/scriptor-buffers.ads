@@ -164,6 +164,10 @@ private
       Next_Edit      : Natural := 0;        --  never reused, so a count is one text
       Saved_At       : Natural := 0;
       Changes        : Natural := 0;        --  for Version
+      Joined_Next    : Boolean := False;    --  the next step joins the one kept before it
+      --  The bytes of the texts kept in Back (redo holds no more: it is
+      --  filled from Back).
+      Back_Bytes     : Natural := 0;
    end record;
 
 end Scriptor.Buffers;

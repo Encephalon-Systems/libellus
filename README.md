@@ -117,6 +117,19 @@ Enter on an empty nested item and Backspace at the start of one go up a
 level too. Bullets are drawn as a browser draws them: a disc, one list in
 a hollow circle, deeper a square.
 
+Random edits test it as well: thousands of keys and buttons pressed at
+random on hard starting documents (tabs, fences, CRLF, accents and
+dashes, raw HTML), each followed by checks that the text is UTF-8 with the
+cursor between characters, that Libellus reads it and Lector lays it out,
+and that Undo then Redo gives it back; at the end of each episode every
+step is undone to the text it began with. 60 seeds of 500 episodes (3.6
+million steps) pass.
+
+Lists may be indented with tabs, counted to the next multiple of four as
+CommonMark does; a list edit turns those tabs into spaces (fenced code
+keeps its own), in the same undo step. Undo keeps up to 1000 steps and
+64 MB of earlier texts, but always the last 10.
+
 Undo and redo, cut, copy and paste, and the usual shortcuts (Ctrl+S, Z, Y,
 B, I, U for underline, E for code, K for a link, O for the files). Saving
 writes a new file and renames it over the old, so a failed save leaves the
@@ -125,6 +138,7 @@ old one whole.
 ```sh
 gprbuild -P scriptor/scriptor.gpr
 gprbuild -P scriptor/tests/scriptor_tests.gpr && bin/test_buffers   # the editing, without a display
+gprbuild -P scriptor/tests/random/random_edits.gpr && bin/test_random_edits SEED EPISODES
 bin/scriptor FILE.md                       # or a FOLDER
 ```
 

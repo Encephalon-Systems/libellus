@@ -249,6 +249,53 @@ begin
    Insert_Rule (B);
    Check ("a rule alone", Text (B) = "---" & LF);
 
+   --  Undo of a long document keeps to 64 MB, about 32 copies of 2 MB.
+   declare
+      Long  : constant String (1 .. 2 * 1024 * 1024) := [others => 'x'];
+      Steps : Natural := 0;
+   begin
+      Load (B, "");
+      Insert (B, Long);
+      for K in 1 .. 40 loop
+         Insert (B, "" & LF);
+      end loop;
+      while Can_Undo (B) loop
+         Undo (B);
+         Steps := Steps + 1;
+      end loop;
+      Check ("undo of a long text keeps to 64 MB", Steps in 30 .. 33);
+      Load (B, "");
+      for K in 1 .. 1200 loop
+         Insert (B, "" & LF);
+      end loop;
+      Steps := 0;
+      while Can_Undo (B) loop
+         Undo (B);
+         Steps := Steps + 1;
+      end loop;
+      Check ("a short text keeps 1000 steps", Steps = 1000);
+   end;
+
+   --  Lists indented with tabs: a tab goes to the next multiple of 4.
+   Load (B, "- a" & LF & ASCII.HT & "- tabbed");
+   Text_End (B);
+   Check ("a tab-indented item is an item", In_List (B, Bullets) and then Can_Outdent (B));
+   Page_Enter (B);
+   Check ("Enter after a tab-indented item", Text (B) = "- a" & LF & "    - tabbed" & LF & "    - "
+          and then Cursor (B) = Length (B));
+   Undo (B);
+   Check ("one undo restores the tabs", Text (B) = "- a" & LF & ASCII.HT & "- tabbed");
+   Load (B, "- a" & LF & ASCII.HT & "- b" & LF & ASCII.HT & "  more of b");
+   Text_End (B);
+   Up (B);
+   Outdent_Item (B);
+   Check ("outdent a tab-indented item with its text", Text (B) = "- a" & LF & "- b" & LF & "  more of b");
+   Load (B, "```" & LF & ASCII.HT & "code" & LF & "```" & LF & "- a" & LF & "- b");
+   Text_End (B);
+   Indent_Item (B);
+   Check ("fenced code keeps its tabs", Text (B) = "```" & LF & ASCII.HT & "code" & LF & "```" & LF & "- a" & LF
+          & "  - b");
+
    --  Bold and italic around a longer phrase.
    Load (B, "**bold and marked** after");
    Text_Start (B);

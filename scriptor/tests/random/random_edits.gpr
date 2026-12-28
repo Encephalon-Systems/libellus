@@ -1,0 +1,19 @@
+--  Random edits: thousands of them, each checked. Needs no display.
+--  gprbuild -P scriptor/tests/random/random_edits.gpr && bin/test_random_edits [SEED] [EPISODES]
+with "../../../libellus.gpr";
+with "../../../../tabula/tabula.gpr";
+
+project Random_Edits is
+   for Source_Dirs use (".", "../../src", "../../../lector/src");
+   for Excluded_Source_Files use ("scriptor-main.adb", "lector-main.adb");
+   for Object_Dir use "../../../obj/random-edits";
+   for Exec_Dir use "../../../bin";
+   for Create_Missing_Dirs use "True";
+   for Main use ("test_random_edits.adb");
+   package Compiler is
+      for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-gnatwa", "-gnaty3abcefhiklmnprtM120", "-g", "-O1");
+   end Compiler;
+   package Binder is
+      for Default_Switches ("Ada") use ("-Es");
+   end Binder;
+end Random_Edits;
