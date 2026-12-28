@@ -284,12 +284,48 @@ procedure Test_Libellus is
       end;
    end Test_Safety;
 
+   --  tests/commonmark_test.md, a document using all of CommonMark, read
+   --  both ways. Its spec HTML is from markdown-it-py 4.0.0 (a reference
+   --  implementation) with no link refused; Libellus differs only where its
+   --  safety rule sends a javascript: link nowhere.
+   procedure Test_Document is
+      Source  : constant String := Read ("tests/commonmark_test.md");
+      Spec    : constant String := Read ("tests/commonmark_test.html");
+      Safe    : constant String := Read ("tests/commonmark_test.safe.html");
+      Unsafe  : constant String := "href=""javascript:alert(1)""";
+      Nowhere : constant String := "href=""""";
+      Got     : constant String := As_Spec (Source);
+      At_Link : Natural := 0;
+   begin
+      for I in Spec'First .. Spec'Last - Unsafe'Length + 1 loop
+         if Spec (I .. I + Unsafe'Length - 1) = Unsafe then
+            At_Link := I;
+         end if;
+      end loop;
+      Expect (At_Link > 0
+              and then Got = Spec (Spec'First .. At_Link - 1) & Nowhere
+                             & Spec (At_Link + Unsafe'Length .. Spec'Last),
+              "document: commonmark_test.md as the spec has it");
+      Expect (Safely (Source) = Safe, "document: commonmark_test.md, safely");
+   end Test_Document;
+
 begin
    Test_UTF8;
    Test_Classes;
    Test_Entities;
    Test_Safety;
    Test_Spec;
+   --  A document is read on the stack (As_Spec, Safely), and the contracts
+   --  make those frames larger: past the usual 8 MB for this one.
+   declare
+      task Document_Task with Storage_Size => 64 * 2**20;
+      task body Document_Task is
+      begin
+         Test_Document;
+      end Document_Task;
+   begin
+      null;   --  waits for the task
+   end;
    New_Line;
    if Failures = 0 then
       Put_Line ("all passed");

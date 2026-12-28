@@ -1,0 +1,236 @@
+<h1>CommonMark test document</h1>
+<p>This file uses every construct in CommonMark 0.31.2 once at least, with the
+spec's harder cases beside the plain ones. Open it in Lector or Scriptor to
+look at it. Each section says what to look for.</p>
+<p><code>commonmark_test.html</code> is what CommonMark makes of it, raw HTML passed
+through as in the spec's own examples. <code>commonmark_test.safe.html</code> is what
+Libellus's safe renderer makes of it: raw HTML as text. <code>test_libellus</code>
+checks both.</p>
+<h2>1. Headings</h2>
+<h1>Level one</h1>
+<h2>Level two</h2>
+<h3>Level three</h3>
+<h4>Level four</h4>
+<h5>Level five</h5>
+<h6>Level six</h6>
+<p>####### Seven hashes is a paragraph, not a heading.</p>
+<p>#Without a space is a paragraph too.</p>
+<h2>Closing hashes are dropped</h2>
+<h3>A heading ending in a hash: C#</h3>
+<h1>Setext level one</h1>
+<h2>Setext level two</h2>
+<h2>Indented by two: still a heading</h2>
+<pre><code># Indented by four: a code block, not a heading
+</code></pre>
+<h2>2. Paragraphs and line breaks</h2>
+<p>A paragraph's lines
+are joined by a soft break,
+which is shown as a space.</p>
+<p>A backslash at the end of a line<br />
+makes a hard break.</p>
+<p>Two spaces at the end of a line<br />
+make a hard break too.</p>
+<p>A backslash at the end of a paragraph is kept as text\</p>
+<p>Up to three spaces of indent are dropped from a paragraph.</p>
+<h2>3. Emphasis</h2>
+<p><em>Emphasis</em> and <em>emphasis</em>, <strong>strong</strong> and <strong>strong</strong>, <em><strong>both</strong></em> and
+<em><strong>both</strong></em>.</p>
+<p><em>Emphasis with <strong>strong</strong> inside</em> and <strong>strong with <em>emphasis</em> inside</strong>.</p>
+<p>An intra<em>word</em>emphasis with stars, but snake_case_words stay as they are.</p>
+<p>A star with spaces round it * is not emphasis *, and a line that starts
+with a star and a space is a list item, as section 8 shows.</p>
+<p>**Unclosed strong stays as text.</p>
+<p><em>Nested <em>emphasis</em> is fine</em>, and so is <strong>a <a href="https://example.org">link</a> in strong</strong>.</p>
+<p>Rule of three: <em><strong>strong</strong> then emphasis</em> and <em>emphasis then <strong>strong</strong></em>.</p>
+<h2>4. Code spans</h2>
+<p>Use <code>printf()</code> here, <code>a span with a ` backtick</code>, and <code>`ticks`</code> with
+spaces trimmed once.</p>
+<p><code>code spans *ignore* [markup](here) and \escapes</code></p>
+<p>A span can run
+<code>across a line break</code>, which becomes a space.</p>
+<p>An unmatched `` backtick run stays as text.</p>
+<h2>5. Links</h2>
+<p>An <a href="https://commonmark.org">inline link</a>, one <a href="https://commonmark.org" title="CommonMark">with a title</a>,
+one <a href="https://en.wikipedia.org/wiki/Markdown_(disambiguation)">with parentheses</a>,
+and one <a href="https://example.org/a%20path">with an angle-bracket destination</a>.</p>
+<p>A <a href="https://spec.commonmark.org/0.31.2/" title="The spec">full reference</a>, a <a href="https://example.org/collapsed">collapsed reference</a>, and a <a href="https://example.org/shortcut" title="Single quotes">shortcut reference</a>.</p>
+<p>Labels match without case: <a href="https://spec.commonmark.org/0.31.2/" title="The spec">THE SPEC</a>.</p>
+<p>[An undefined reference] is plain text in brackets.</p>
+<p>Autolinks: <a href="https://commonmark.org">https://commonmark.org</a> and <a href="mailto:someone@example.org">mailto:someone@example.org</a> and
+<a href="mailto:someone@example.org">someone@example.org</a>. A bare https://example.org is not a link.</p>
+<p>[Links do not nest <a href="https://example.org/inner">inner</a>](https://example.org/outer)</p>
+<h2>6. Images</h2>
+<p><img src="picture.png" alt="A small picture" /></p>
+<p><img src="picture.png" alt="A picture with a title" title="Its title" /></p>
+<p><img src="picture.png" alt="The alt text is plain" /> and a <a href="https://example.org"><img src="picture.png" alt="linked picture" /></a>.</p>
+<p><img src="picture.png" alt="reference picture" /></p>
+<h2>7. Block quotes</h2>
+<blockquote>
+<p>A quoted paragraph
+continues lazily on a line without the marker.</p>
+<p>A second paragraph in the same quote.</p>
+</blockquote>
+<blockquote>
+<p>Quotes nest:</p>
+<blockquote>
+<p>Two deep</p>
+<blockquote>
+<p>Three deep</p>
+</blockquote>
+</blockquote>
+</blockquote>
+<blockquote>
+<h1>A heading in a quote</h1>
+<ul>
+<li>A list in a quote</li>
+<li>with two items</li>
+</ul>
+<pre><code>code in a quote
+</code></pre>
+</blockquote>
+<h2>8. Lists</h2>
+<ul>
+<li>A tight bullet list</li>
+<li>with three items</li>
+<li>and no blank lines</li>
+</ul>
+<ul>
+<li>Plus signs start a new list</li>
+<li>because the marker changed</li>
+</ul>
+<ul>
+<li>Stars work as well</li>
+</ul>
+<ol>
+<li>An ordered list</li>
+<li>counts up</li>
+<li>from one</li>
+</ol>
+<p>A list's first number is its start:</p>
+<ol start="7">
+<li>An ordered list may start at seven</li>
+<li>and carry on.</li>
+</ol>
+<ol>
+<li>Parentheses work as the delimiter</li>
+<li>as well as periods</li>
+</ol>
+<ul>
+<li>
+<p>A loose list</p>
+</li>
+<li>
+<p>has blank lines between its items,</p>
+</li>
+<li>
+<p>so each item is a paragraph.</p>
+</li>
+<li>
+<p>An item can hold several blocks.</p>
+<p>Its second paragraph is indented to the item's content.</p>
+<pre><code>indented code inside an item
+</code></pre>
+<blockquote>
+<p>and a quote</p>
+</blockquote>
+</li>
+<li>
+<p>Nested lists:</p>
+<ul>
+<li>second level
+<ul>
+<li>third level
+<ul>
+<li>fourth level</li>
+</ul>
+</li>
+</ul>
+</li>
+<li>back to the second</li>
+</ul>
+</li>
+</ul>
+<ol>
+<li>A new list starts when the marker type changes.</li>
+</ol>
+<ul>
+<li>[ ] Task boxes are not CommonMark: this is text in brackets.</li>
+</ul>
+<p>A paragraph</p>
+<ul>
+<li>can be interrupted by a bullet list.</li>
+</ul>
+<p>A paragraph can be interrupted by a list that starts at one:</p>
+<ol>
+<li>like this.</li>
+</ol>
+<p>But this paragraph runs on, because a list starting at another number
+2. cannot interrupt a paragraph.</p>
+<h2>9. Code blocks</h2>
+<pre><code>An indented code block
+keeps   its   spacing
+and *does not* read **markup**.
+</code></pre>
+<pre><code>A fenced code block with no language.
+</code></pre>
+<pre><code class="language-ada">procedure Hello is
+begin
+   Put_Line (&quot;Hello&quot;);
+end Hello;
+</code></pre>
+<pre><code class="language-python"># Tildes work as a fence, and the info string names the language.
+print(&quot;hello&quot;)
+</code></pre>
+<pre><code>A longer fence can hold a shorter one:
+```
+not the end
+```
+</code></pre>
+<pre><code>A fence left open runs to the end of its container.
+</code></pre>
+<h2>10. Thematic breaks</h2>
+<hr />
+<hr />
+<hr />
+<hr />
+<hr />
+<h2>11. HTML</h2>
+&lt;div&gt;
+An HTML block is passed through as it is,
+*without* reading Markdown inside.
+&lt;/div&gt;
+&lt;div&gt;
+<p><em>With a blank line after the tag, Markdown is read again.</em></p>
+&lt;/div&gt;
+&lt;!-- A comment is an HTML block. --&gt;
+<p>Inline HTML: &lt;mark&gt;highlighted&lt;/mark&gt;, &lt;u&gt;underlined&lt;/u&gt;, &lt;s&gt;struck&lt;/s&gt;,
+&lt;b&gt;bold&lt;/b&gt;, &lt;i&gt;italic&lt;/i&gt;, and &lt;span title=&quot;x&quot;&gt;a span&lt;/span&gt;.</p>
+&lt;script&gt;
+alert(&quot;A safe renderer must never run this.&quot;);
+&lt;/script&gt;
+<p>A <a href="">javascript link</a> keeps its destination in
+CommonMark; Libellus, by design, sends it nowhere.</p>
+<h2>12. Escapes and entities</h2>
+<p>*not emphasis* _not emphasis_ `not code` # not a heading
+[not a link](nowhere) &lt;not a tag&gt; \ a backslash</p>
+<p>A backslash before a letter is kept: \a \b.</p>
+<p>Named: © &amp; &lt; &gt; &quot; ♥  (non-breaking space)
+∲.</p>
+<p>Decimal: # Ӓ Ϡ. Hexadecimal: &quot; ആ ಫ.</p>
+<p>Not entities: &amp;nosuchname; &amp;#87654321; &amp;copy without a semicolon.</p>
+<p><code>&amp;copy;</code> in code is not decoded.</p>
+<h2>13. Unicode</h2>
+<p>Accents: café, naïve, Ångström. Greek: λόγος. Cyrillic: книга.
+Emphasis around Unicode: <em>ὕδωρ</em> and <strong>Grüße</strong>.</p>
+<p>Case-folded labels: <a href="https://example.org/strasse">STRASSE</a> matches its lowercase definition.</p>
+<h2>14. Tabs</h2>
+<p>→	A tab after text is kept.</p>
+<ul>
+<li>A list item after a tab.</li>
+</ul>
+<p>Outside the list,</p>
+<pre><code>A tab at the start of a line is an indented code block.
+</code></pre>
+<h2>End</h2>
+<p>If everything above reads as its section says, the reader handles
+CommonMark.</p>
