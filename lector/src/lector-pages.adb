@@ -172,6 +172,7 @@ package body Lector.Pages is
          Paint : Color;
          Span  : Boolean := False;
          Link  : Natural := 0;
+         Highlight, Underline, Strike : Boolean := False;
       end record;
 
       type Piece is record
@@ -227,7 +228,9 @@ package body Lector.Pages is
                declare
                   Before : constant Item_Vectors.Reference_Type := P.Items.Reference (P.Items.Last_Index);
                begin
-                  if (Before.Font, Before.Paint, Before.Span, Before.Link) = Look then
+                  if (Before.Font, Before.Paint, Before.Span, Before.Link, Before.Highlight, Before.Underline,
+                      Before.Strike) = Look
+                  then
                      Append (Before.Words, S);
                      Before.W := Before.W + Wide;
                      Used := Used + Wide;
@@ -239,7 +242,8 @@ package body Lector.Pages is
             end if;
             Add ((Kind => Pages.Text, Font => Look.Font, X => X + Used, Y => Y + Baseline - Ascent (P, Look.Font),
                   W => Wide, H => Line_Height (P, Look.Font), Words => To_Unbounded_String (S),
-                  Paint => Look.Paint, Span => Look.Span, Link => Look.Link, From => 1));
+                  Paint => Look.Paint, Span => Look.Span, Link => Look.Link, Highlight => Look.Highlight,
+                  Underline => Look.Underline, Strike => Look.Strike, From => 1));
             Came_From (S'Length, T, One_Only);
             Used := Used + Wide;
             Fresh := False;
@@ -337,6 +341,41 @@ package body Lector.Pages is
          end Put;
 
          Slanted, Thick, Alt : Natural := 0;   --  how many of each are open
+         Marked, Lined, Struck : Natural := 0;   --  <mark>, <u> or <ins>, <s> or <del>
+
+         --  A tag that only formats: open or close it and say so. Only these, written plainly, with no attributes; any
+         --  other HTML is shown as text, as always.
+         function Formatting (Tag : String) return Boolean is
+            T : String := Tag;
+         begin
+            for Ch of T loop
+               if Ch in 'A' .. 'Z' then
+                  Ch := Character'Val (Character'Pos (Ch) + 32);
+               end if;
+            end loop;
+            declare
+               Closing : constant Boolean := T'Length > 3 and then T (T'First + 1) = '/';
+               Name    : constant String :=
+                 (if T'Length >= 3 and then T (T'First) = '<' and then T (T'Last) = '>'
+                  then T (T'First + (if Closing then 2 else 1) .. T'Last - 1) else "");
+
+               procedure Count (N : in out Natural) is
+               begin
+                  N := (if Closing then (if N > 0 then N - 1 else 0) else N + 1);
+               end Count;
+            begin
+               if Name = "mark" then
+                  Count (Marked);
+               elsif Name in "u" | "ins" then
+                  Count (Lined);
+               elsif Name in "s" | "del" then
+                  Count (Struck);
+               else
+                  return False;
+               end if;
+               return True;
+            end;
+         end Formatting;
          Link     : Natural := 0;
          Link_Node : Inline_Id := No_Inline;    --  the one that set Link
 
@@ -348,7 +387,10 @@ package body Lector.Pages is
                                     else (if Slanted > 0 then Italic else Regular))),
                     Paint => (if Link > 0 then Th.Accent elsif Quiet or else Alt > 0 then Th.Label else Th.Ink),
                     Span  => Span,
-                    Link  => Link);
+                    Link  => Link,
+                    Highlight => Marked > 0,
+                    Underline => Lined > 0,
+                    Strike    => Struck > 0);
          end Look;
 
          Root     : constant Inline_Id := (if Id in Text.Root_Of'Range then Text.Root_Of (Id) else No_Inline);
@@ -371,7 +413,10 @@ package body Lector.Pages is
                      End_Word;
                      New_Line;
                   when Code     => Put (Text.Text (N.First .. N.Last), Look (Span => True), N.First);
-                  when Raw_HTML => Put (Text.Text (N.First .. N.Last), Look (Quiet => True), N.First);
+                  when Raw_HTML =>
+                     if not Formatting (Text.Text (N.First .. N.Last)) then
+                        Put (Text.Text (N.First .. N.Last), Look (Quiet => True), N.First);
+                     end if;
                   when Emphasis => Slanted := (if Entering then Slanted + 1 else Slanted - 1);
                   when Strong   => Thick := (if Entering then Thick + 1 else Thick - 1);
                   when Libellus.Inlines.Link | Image =>
@@ -825,6 +870,10 @@ package body Lector.Pages is
       function Third (A, B : Byte) return Byte is ((A * 2 + B) / 3);
       Span_Ground : constant Color :=
         (Third (Th.Surface.R, Th.Line.R), Third (Th.Surface.G, Th.Line.G), Third (Th.Surface.B, Th.Line.B));
+      --  A highlighter's ground: the theme's warm colour, dimmed so that
+      --  the text on it still reads.
+      Highlight_Ground : constant Color :=
+        (Byte (Natural (Th.Warm.R) * 2 / 5), Byte (Natural (Th.Warm.G) * 2 / 5), Byte (Natural (Th.Warm.B) * 2 / 5));
 
       --  R on the screen, cut to the area; nothing when none of it shows.
       procedure Paint_Rect (X, Y, W, H : Integer; Paint : Color) is
@@ -849,6 +898,9 @@ package body Lector.Pages is
                   when Text =>
                      if I.Span then
                         Paint_Rect (X - Unit, Y, I.W + 2 * Unit, I.H, Span_Ground);
+                     end if;
+                     if I.Highlight then
+                        Paint_Rect (X, Y, I.W, I.H, Highlight_Ground);
                      end if;
                      --  The selected part of it, behind.
                      if Sel_First < Sel_Last then
@@ -875,8 +927,11 @@ package body Lector.Pages is
                         end;
                      end if;
                      P.Fonts (I.Font.Big, I.Font.Is_A).Draw (C, X, Y, To_String (I.Words), I.Paint);
-                     if I.Link > 0 then
+                     if I.Link > 0 or else I.Underline then
                         Paint_Rect (X, Y + Ascent (P, I.Font) + 2 * Unit, I.W, Unit, I.Paint);
+                     end if;
+                     if I.Strike then   --  through the middle of a small letter
+                        Paint_Rect (X, Y + Ascent (P, I.Font) * 2 / 3, I.W, Unit, I.Paint);
                      end if;
                   when Fill_Rect =>
                      Paint_Rect (X, Y, I.W, I.H, I.Paint);

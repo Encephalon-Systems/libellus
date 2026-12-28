@@ -73,6 +73,14 @@ package Scriptor.Buffers is
    type Inline_Kind is (Strong, Emphasis, Code);   --  **x**, *x*, `x`
    procedure Toggle_Inline (B : in out Buffer; Kind : Inline_Kind);
    function Inline_Mark (B : Buffer; Kind : Inline_Kind) return Boolean;   --  is it already?
+
+   --  What CommonMark has no marks for is written as inline HTML, which a
+   --  CommonMark reader keeps: <mark>x</mark>, <u>x</u>, <s>x</s>. Toggled
+   --  as the inline marks are: on the selection or the word at the cursor,
+   --  or off from the tags around them on their line.
+   type Tag_Kind is (Highlight, Underline, Strike);
+   procedure Toggle_Tag (B : in out Buffer; Kind : Tag_Kind);
+   function Tag_Mark (B : Buffer; Kind : Tag_Kind) return Boolean;   --  is it already?
    function Heading_Of (B : Buffer) return Heading_Level;   --  the cursor's line
 
    --  A link to Address, [text](Address): the selection is its text, or

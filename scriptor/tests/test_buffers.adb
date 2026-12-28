@@ -249,6 +249,49 @@ begin
    Insert_Rule (B);
    Check ("a rule alone", Text (B) = "---" & LF);
 
+   --  Highlight, underline and strike: inline HTML.
+   Load (B, "a word here");
+   Select_All (B);
+   Toggle_Tag (B, Highlight);
+   Check ("highlight: <mark>", Text (B) = "<mark>a word here</mark>" and then Selected (B) = "a word here");
+   Check ("highlight is known", Tag_Mark (B, Highlight) and then not Tag_Mark (B, Underline));
+   Toggle_Tag (B, Highlight);
+   Check ("highlight off", Text (B) = "a word here" and then Selected (B) = "a word here");
+   Load (B, "a word here");
+   Text_Start (B);
+   Right (B);
+   Right (B);
+   Right (B);
+   Toggle_Tag (B, Underline);
+   Check ("underline the word at the cursor", Text (B) = "a <u>word</u> here" and then Cursor (B) = 6
+          and then not Has_Selection (B));
+   Toggle_Tag (B, Strike);
+   Check ("strike it too", Text (B) = "a <u><s>word</s></u> here" and then Tag_Mark (B, Underline)
+          and then Tag_Mark (B, Strike));
+   Toggle_Tag (B, Underline);
+   Check ("underline off, strike kept", Text (B) = "a <s>word</s> here");
+   Load (B, "<mark>two words</mark> after");
+   Text_Start (B);
+   for K in 1 .. 7 loop
+      Right (B);
+   end loop;
+   Check ("inside a longer highlight", Tag_Mark (B, Highlight));
+   Toggle_Tag (B, Highlight);
+   Check ("its tags go", Text (B) = "two words after");
+   Load (B, "<mark>x</mark> y <mark>z</mark>");
+   Text_Start (B);
+   for K in 1 .. 16 loop
+      Right (B);
+   end loop;
+   Check ("between two highlights is not one", not Tag_Mark (B, Highlight));
+   Load (B, "say <u>hi</u>");
+   Text_End (B);
+   for K in 1 .. 4 loop
+      Left (B);
+   end loop;
+   Page_Enter (B);
+   Check ("enter before a closing tag: after it", Text (B) = "say <u>hi</u>" & LF & LF);
+
    --  On the page.
    Load (B, "First");
    Text_End (B);

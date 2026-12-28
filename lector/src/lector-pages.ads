@@ -91,6 +91,9 @@ private
       Paint : Color := (0, 0, 0);
       Span  : Boolean := False;  --  a code span: on a ground of its own
       Link  : Natural := 0;      --  in Links, 0 for none
+      --  Inside <mark>, <u>, <s> (or <del>, <ins>): the HTML a document
+      --  uses for what CommonMark has no marks for, drawn as what it means.
+      Highlight, Underline, Strike : Boolean := False;
       From  : Positive := 1;     --  a text's first in Sources: one for each byte of Words
    end record;
 

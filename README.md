@@ -62,8 +62,9 @@ project so that nothing in the library can depend on them.
 [Tabula](https://github.com/Encephalon-Systems/tabula) from the blocks
 Libellus reads, not from HTML. Emphasis, code, links, references and line
 breaks are drawn as such. Nothing in a document runs, opens or is fetched:
-raw HTML is shown as text, a picture as its description, and a link is only
-shown. With the pointer on a link, the status bar says where it leads.
+raw HTML is shown as text (but for `<mark>`, `<u>`, `<s>`, `<ins>` and
+`<del>` with no attributes, drawn as a highlight, an underline or a line
+through), a picture as its description, and a link is only shown. With the pointer on a link, the status bar says where it leads.
 
 On the left are the Markdown documents (`.md`, `.markdown`) of the
 document's folder. Each folder has a button (▸) that opens it in place, its
@@ -90,18 +91,25 @@ bin/lector FILE.md --shot OUT.ppm 900 1000 # drawn without a display, saved
 ## Scriptor, the editor
 
 *Scriptor* ("writer") edits a Markdown document as a document: you type on
-the drawn page, as in a word processor, and the toolbar has a button for
-everything that changes the text: bold, italic, code, lists, quote, code
-block, link, picture and a line. A button shows as pressed
-when the text at the cursor already has that form. As in a word
-processor, three drop-down menus keep the toolbar to one row: File (Open,
-Save, the files beside the page, Quit; Alt+F), the style menu, which
-names the paragraph's style at the cursor and changes it to Paragraph or
-Heading 1 to 6, and Lists (Bullets, Numbers, No list).
-Link and Picture ask for the address on the status bar. The Markdown itself
-is in a side pane, closed until the Markdown button opens it, and can be
-edited there too. The files are Lector's tree, and Scriptor, like Lector,
-never runs or fetches anything.
+the drawn page, as in a word processor, and everything that changes the
+text has a button or a menu item. As in a word processor, menus keep the
+toolbar to one row: File (Open, Save, the files beside the page, Quit;
+Alt+F), Edit (Undo, Redo, Cut, Copy, Paste, Select all), the paragraph's
+style (named for the style at the cursor: Paragraph, Heading 1 to 6),
+Format (Underline, Strike, Highlight) and Lists (Bullets, Numbers, No list,
+Indent more, Indent less). Bold, Italic, Code, Quote, Code block, Link,
+Picture and Line are buttons. A button shows as pressed when the text at
+the cursor already has that form. Link and Picture ask for the address on
+the status bar. The Markdown itself is in a side pane, closed until the
+Markdown button opens it, and can be edited there too. The files are
+Lector's tree, and Scriptor, like Lector, never runs or fetches anything.
+
+CommonMark has no marks for underline, strike or highlight, so Scriptor
+writes them as the inline HTML a CommonMark reader keeps (`<u>`, `<s>`,
+`<mark>`), and the document stays CommonMark. Lector and Scriptor draw
+those tags, and `<ins>` and `<del>`, as what they mean when they are
+written plainly, without attributes; any other HTML is still shown as
+text.
 
 Lists nest: Tab puts an item under the one before it and Shift+Tab takes
 it up a level (Lists: Indent more, Indent less), with the items under it;
@@ -110,7 +118,8 @@ level too. Bullets are drawn as a browser draws them: a disc, one list in
 a hollow circle, deeper a square.
 
 Undo and redo, cut, copy and paste, and the usual shortcuts (Ctrl+S, Z, Y,
-B, I, E for code, K for a link, O for the files). Saving writes a new file
+B, I, U for underline, E for code, K for a link, O for the files). Saving
+writes a new file
 and renames it over the old, so a failed save leaves the old one whole.
 
 ```sh

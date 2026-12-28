@@ -1151,6 +1151,93 @@ package body Scriptor.Buffers is
       return Has (Kind, Before, After);
    end Inline_Mark;
 
+   function Open_Of (Kind : Tag_Kind) return String
+   is (case Kind is when Highlight => "<mark>", when Underline => "<u>", when Strike => "<s>");
+   function Close_Of (Kind : Tag_Kind) return String
+   is (case Kind is when Highlight => "</mark>", when Underline => "</u>", when Strike => "</s>");
+
+   --  The tags of Kind around First .. Last on their lines: an opening one
+   --  before with no closing one between, and a closing one after with no
+   --  opening one between. Open_At and Close_At are where they begin.
+   procedure Around (B : Buffer; Kind : Tag_Kind; First, Last : Natural; Found : out Boolean;
+                     Open_At, Close_At : out Natural)
+   is
+      S          : constant String := To_String (B.Data);
+      O          : constant String := Open_Of (Kind);
+      C          : constant String := Close_Of (Kind);
+      Line_Start : constant Natural := Start_Of_Line (B, First);
+      Line_End   : constant Natural := End_Of_Line (B, Last);
+      Opened     : Boolean := False;
+   begin
+      Found := False;
+      Open_At := 0;
+      Close_At := 0;
+      for Q in reverse Line_Start + 1 .. First loop   --  Q: a tag's last byte
+         exit when Q - C'Length >= Line_Start and then S (Q - C'Length + 1 .. Q) = C;
+         if Q - O'Length >= Line_Start and then S (Q - O'Length + 1 .. Q) = O then
+            Open_At := Q - O'Length;
+            Opened := True;
+            exit;
+         end if;
+      end loop;
+      if not Opened then
+         return;
+      end if;
+      for Q in Last + 1 .. Line_End loop   --  Q: a tag's first byte
+         exit when Q + O'Length - 1 <= Line_End and then S (Q .. Q + O'Length - 1) = O;
+         if Q + C'Length - 1 <= Line_End and then S (Q .. Q + C'Length - 1) = C then
+            Close_At := Q - 1;
+            Found := True;
+            return;
+         end if;
+      end loop;
+   end Around;
+
+   function Tag_Mark (B : Buffer; Kind : Tag_Kind) return Boolean is
+      First, Last, Open_At, Close_At : Natural;
+      Found                          : Boolean;
+   begin
+      Span_Of (B, First, Last);
+      Around (B, Kind, First, Last, Found, Open_At, Close_At);
+      return Found;
+   end Tag_Mark;
+
+   procedure Toggle_Tag (B : in out Buffer; Kind : Tag_Kind) is
+      First, Last, Open_At, Close_At : Natural;
+      Found   : Boolean;
+      Word_At : constant Boolean := not Has_Selection (B);
+      Was     : constant Natural := B.Cursor;
+      O       : constant String := Open_Of (Kind);
+      C       : constant String := Close_Of (Kind);
+   begin
+      Span_Of (B, First, Last);
+      Around (B, Kind, First, Last, Found, Open_At, Close_At);
+      if Found then
+         --  The tags go; what they held stays selected, or the cursor in it.
+         declare
+            Inner : constant String := Slice (B.Data, Open_At + O'Length + 1, Close_At);
+         begin
+            Replace_Selecting (B, Open_At, Close_At + C'Length, Inner, 1, Inner'Length);
+            if Word_At then
+               B.Cursor := Natural'Max (Open_At, Was - O'Length);
+               B.Anchor := B.Cursor;
+            end if;
+         end;
+      elsif First = Last then
+         Replace_Selecting (B, First, Last, O & C, O'Length + 1, 0);   --  type between them
+      else
+         declare
+            Inner : constant String := Slice (B.Data, First + 1, Last);
+         begin
+            Replace_Selecting (B, First, Last, O & Inner & C, O'Length + 1, O'Length + Inner'Length);
+            if Word_At then
+               B.Cursor := Was + O'Length;
+               B.Anchor := B.Cursor;
+            end if;
+         end;
+      end if;
+   end Toggle_Tag;
+
    procedure Toggle_Inline (B : in out Buffer; Kind : Inline_Kind) is
       First, Last, Before, After : Natural;
       --  The word at the cursor: formatted, and the cursor stays in it.
@@ -1312,8 +1399,29 @@ package body Scriptor.Buffers is
       --  (the ** closing a bold word): the break goes after them.
       declare
          Rest : constant String := Slice (B.Data, B.Cursor + 1, End_Of_Line (B, B.Cursor));
+         I    : Positive := Rest'First;
+         Only : Boolean := Rest'Length > 0;
       begin
-         if Rest'Length > 0 and then (for all C of Rest => C in '*' | '_' | '`') then
+         --  Closing marks and closing tags (</mark>) only.
+         while Only and then I <= Rest'Last loop
+            if Rest (I) in '*' | '_' | '`' then
+               I := I + 1;
+            else
+               Only := False;
+               for K in Tag_Kind loop
+                  declare
+                     C : constant String := Close_Of (K);
+                  begin
+                     if I + C'Length - 1 <= Rest'Last and then Rest (I .. I + C'Length - 1) = C then
+                        I := I + C'Length;
+                        Only := True;
+                        exit;
+                     end if;
+                  end;
+               end loop;
+            end if;
+         end loop;
+         if Only then
             Go (B, End_Of_Line (B, B.Cursor), False);
          end if;
       end;
