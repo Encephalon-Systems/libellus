@@ -16,10 +16,10 @@
 --  processor, menus keep it to one row: File (open, save, the files
 --  beside the page, quit), Edit (undo, redo, cut, copy, paste, select
 --  all), the paragraph's style (Paragraph, Heading 1 to 6, named for the
---  style at the cursor), Format (underline, strike, highlight: written as
---  <u>, <s>, <mark>, the HTML a CommonMark reader keeps) and Lists
---  (bullets, numbers, none, indent). Bold, Italic, Code, Quote, Code block,
---  Link, Picture and Line are buttons of their own.
+--  style at the cursor), Format (bold, italic, and underline, strike,
+--  highlight written as <u>, <s>, <mark>, the HTML a CommonMark reader
+--  keeps) and Lists (bullets, numbers, none, indent). Code, Quote, Code
+--  block, Link, Picture and Line are buttons of their own.
 --
 --  Keys: typing, Backspace, Delete, the arrows, Home, End, Page Up/Down;
 --  with Shift they select; Ctrl+Home, Ctrl+End go to either end. Ctrl+A
@@ -136,7 +136,7 @@ procedure Scriptor.Main is
    --  buttons; the rest act at once.
    type Action is
      (File_Button, Edit_Button, Markdown_Button,
-      Style_Button, Bold_Button, Italic_Button, Format_Button, Code_Button,
+      Style_Button, Format_Button, Code_Button,
       Lists_Button, Quote_Button, Code_Block_Button, Link_Button, Picture_Button,
       Rule_Button);
    subtype Menu_Button is Action
@@ -147,7 +147,7 @@ procedure Scriptor.Main is
    is (case A is
           when File_Button => "File", when Edit_Button => "Edit", when Markdown_Button => "Markdown",
           when Style_Button => "Style",
-          when Bold_Button => "Bold", when Italic_Button => "Italic", when Code_Button => "Code",
+          when Code_Button => "Code",
           when Format_Button => "Format",
           when Lists_Button => "Lists", when Quote_Button => "Quote",
           when Code_Block_Button => "Code block", when Link_Button => "Link",
@@ -162,12 +162,12 @@ procedure Scriptor.Main is
    type Item is
      (Open_Item, Save_Item, Files_Item, Quit_Item,
       Undo_Item, Redo_Item, Cut_Item, Copy_Item, Paste_Item, Select_All_Item,
-      Underline_Item, Strike_Item, Highlight_Item,
+      Bold_Item, Italic_Item, Underline_Item, Strike_Item, Highlight_Item,
       Paragraph_Item, H1_Item, H2_Item, H3_Item, H4_Item, H5_Item, H6_Item,
       Bullets_Item, Numbers_Item, No_List_Item, Indent_Item, Outdent_Item);
    subtype File_Item is Item range Open_Item .. Quit_Item;
    subtype Edit_Item is Item range Undo_Item .. Select_All_Item;
-   subtype Format_Item is Item range Underline_Item .. Highlight_Item;
+   subtype Format_Item is Item range Bold_Item .. Highlight_Item;
    subtype Style_Item is Item range Paragraph_Item .. H6_Item;
    subtype List_Item is Item range Bullets_Item .. Outdent_Item;
 
@@ -652,13 +652,11 @@ procedure Scriptor.Main is
       case A is
          when File_Button | Edit_Button | Style_Button => On := Menu_Open and then Menu = A;
          when Format_Button =>
-            On := (Menu_Open and then Menu = A) or else Tag_Mark (B, Underline) or else Tag_Mark (B, Strike)
-                  or else Tag_Mark (B, Highlight);
+            On := (Menu_Open and then Menu = A) or else Inline_Mark (B, Strong) or else Inline_Mark (B, Emphasis)
+                  or else Tag_Mark (B, Underline) or else Tag_Mark (B, Strike) or else Tag_Mark (B, Highlight);
          when Lists_Button =>
             On := (Menu_Open and then Menu = A) or else In_List (B, Bullets) or else In_List (B, Numbers);
          when Markdown_Button => On := Show_Markdown;
-         when Bold_Button => On := Inline_Mark (B, Strong);
-         when Italic_Button => On := Inline_Mark (B, Emphasis);
          when Code_Button => On := Inline_Mark (B, Code);
          when others => null;
       end case;
@@ -673,6 +671,7 @@ procedure Scriptor.Main is
           when Quit_Item => "Quit",
           when Undo_Item => "Undo", when Redo_Item => "Redo", when Cut_Item => "Cut", when Copy_Item => "Copy",
           when Paste_Item => "Paste", when Select_All_Item => "Select all",
+          when Bold_Item => "Bold", when Italic_Item => "Italic",
           when Underline_Item => "Underline", when Strike_Item => "Strike", when Highlight_Item => "Highlight",
           when Style_Item => Style_Name (Level_Of (I)),
           when Bullets_Item => "Bullets", when Numbers_Item => "Numbers", when No_List_Item => "No list",
@@ -684,7 +683,7 @@ procedure Scriptor.Main is
           when Indent_Item => "Tab", when Outdent_Item => "Shift+Tab",
           when Undo_Item => "Ctrl+Z", when Redo_Item => "Ctrl+Y", when Cut_Item => "Ctrl+X",
           when Copy_Item => "Ctrl+C", when Paste_Item => "Ctrl+V", when Select_All_Item => "Ctrl+A",
-          when Underline_Item => "Ctrl+U",
+          when Bold_Item => "Ctrl+B", when Italic_Item => "Ctrl+I", when Underline_Item => "Ctrl+U",
           when others => "");
 
    function Usable (I : Item) return Boolean
@@ -706,6 +705,8 @@ procedure Scriptor.Main is
                     when Bullets_Item => In_List (B, Bullets),
                     when Numbers_Item => In_List (B, Numbers),
                     when No_List_Item => not In_List (B, Bullets) and then not In_List (B, Numbers),
+                    when Bold_Item => Inline_Mark (B, Strong),
+                    when Italic_Item => Inline_Mark (B, Emphasis),
                     when Underline_Item => Tag_Mark (B, Underline),
                     when Strike_Item => Tag_Mark (B, Strike),
                     when Highlight_Item => Tag_Mark (B, Highlight),
@@ -799,8 +800,13 @@ procedure Scriptor.Main is
             In_Files := False;
             Edited;
          when Format_Item =>
-            Toggle_Tag (B, (case Format_Item (I) is when Underline_Item => Underline,
-                                                   when Strike_Item => Strike, when Highlight_Item => Highlight));
+            case Format_Item (I) is
+               when Bold_Item => Toggle_Inline (B, Strong);
+               when Italic_Item => Toggle_Inline (B, Emphasis);
+               when Underline_Item => Toggle_Tag (B, Underline);
+               when Strike_Item => Toggle_Tag (B, Strike);
+               when Highlight_Item => Toggle_Tag (B, Highlight);
+            end case;
             In_Files := False;
             Edited;
          when Style_Item =>
@@ -842,8 +848,6 @@ procedure Scriptor.Main is
             On_Page := On_Page or else not Show_Markdown;
             Forget_Layout (P);   --  the page's width changes
             return;
-         when Bold_Button => Toggle_Inline (B, Strong);
-         when Italic_Button => Toggle_Inline (B, Emphasis);
          when Code_Button => Toggle_Inline (B, Code);
          when Quote_Button => Toggle_Quote (B);
          when Code_Block_Button => Toggle_Code_Block (B);

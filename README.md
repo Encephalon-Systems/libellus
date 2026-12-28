@@ -96,9 +96,9 @@ text has a button or a menu item. As in a word processor, menus keep the
 toolbar to one row: File (Open, Save, the files beside the page, Quit;
 Alt+F), Edit (Undo, Redo, Cut, Copy, Paste, Select all), the paragraph's
 style (named for the style at the cursor: Paragraph, Heading 1 to 6),
-Format (Underline, Strike, Highlight) and Lists (Bullets, Numbers, No list,
-Indent more, Indent less). Bold, Italic, Code, Quote, Code block, Link,
-Picture and Line are buttons. A button shows as pressed when the text at
+Format (Bold, Italic, Underline, Strike, Highlight) and Lists (Bullets,
+Numbers, No list, Indent more, Indent less). Code, Quote, Code block,
+Link, Picture and Line are buttons. A button shows as pressed when the text at
 the cursor already has that form. Link and Picture ask for the address on
 the status bar. The Markdown itself is in a side pane, closed until the
 Markdown button opens it, and can be edited there too. The files are
@@ -119,8 +119,8 @@ a hollow circle, deeper a square.
 
 Undo and redo, cut, copy and paste, and the usual shortcuts (Ctrl+S, Z, Y,
 B, I, U for underline, E for code, K for a link, O for the files). Saving
-writes a new file
-and renames it over the old, so a failed save leaves the old one whole.
+writes a new file and renames it over the old, so a failed save leaves the
+old one whole.
 
 ```sh
 gprbuild -P scriptor/scriptor.gpr
