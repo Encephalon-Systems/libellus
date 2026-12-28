@@ -11,17 +11,25 @@
 --  It is a document editor: what is typed goes on the drawn page, where
 --  the cursor is, and the Markdown it is written in stays out of sight
 --  until the Markdown button shows it beside the page (where it can be
---  typed in too). Everything that changes the text has a button
---  on the toolbar (headings, bold, italic, code, lists, quotes, code
---  blocks, links, pictures, a line across), as well as Save, Undo, Redo,
---  Cut, Copy and Paste, so no Markdown need be known.
+--  typed in too). Everything that changes the text has a button on the
+--  toolbar (bold, italic, code, quotes, code blocks, links,
+--  pictures, a line across), as well as Undo, Redo, Cut, Copy and Paste,
+--  so no Markdown need be known. Three drop-down menus keep it short, as in
+--  a word processor: File (open, save, the files beside the page, quit)
+--  the paragraph's style (Paragraph, Heading 1 to 6), which names the
+--  style at the cursor, and Lists (Bullets, Numbers, No list).
 --
 --  Keys: typing, Backspace, Delete, the arrows, Home, End, Page Up/Down;
 --  with Shift they select; Ctrl+Home, Ctrl+End go to either end. Ctrl+A
 --  selects all; Ctrl+X, Ctrl+C, Ctrl+V; Ctrl+Z undoes and Ctrl+Y (or
 --  Ctrl+Shift+Z) redoes; Ctrl+S saves; Ctrl+B bold, Ctrl+I italic, Ctrl+E
 --  code, Ctrl+K a link. Ctrl+O goes to the files and Esc comes back. Esc
---  leaves.
+--  leaves. Alt+F opens the File menu; in a menu, Up and Down choose,
+--  Enter does it, Left and Right go to the menu beside it, Esc closes it.
+--  On a list item, Tab nests it under the item before it and Shift+Tab
+--  takes it up a level (Lists: Indent more, Indent less), the items under
+--  it with it; so do Enter on an empty nested item and Backspace at the
+--  start of one.
 --  Nothing is lost unasked: leaving, or opening another document, with
 --  unsaved changes asks for the same key again first.
 with Ada.Command_Line;      use Ada.Command_Line;
@@ -121,31 +129,70 @@ procedure Scriptor.Main is
    Gutter     : Natural := 0;
 
    --  The toolbar: a button for everything that changes the text.
+   --  File and Style open a menu below them; the rest act at once.
    type Action is
-     (Files_Button, Markdown_Button, Save_Button, Undo_Button, Redo_Button, Cut_Button, Copy_Button, Paste_Button,
-      Paragraph_Button, H1_Button, H2_Button, H3_Button, Bold_Button, Italic_Button, Code_Button,
-      Bullets_Button, Numbers_Button, Quote_Button, Code_Block_Button, Link_Button, Picture_Button,
+     (File_Button, Markdown_Button, Undo_Button, Redo_Button, Cut_Button, Copy_Button, Paste_Button,
+      Style_Button, Bold_Button, Italic_Button, Code_Button,
+      Lists_Button, Quote_Button, Code_Block_Button, Link_Button, Picture_Button,
       Rule_Button);
+   subtype Menu_Button is Action with Static_Predicate => Menu_Button in File_Button | Style_Button | Lists_Button;
 
+   --  A button's name (what --keys calls it); Face is what it shows.
    function Label (A : Action) return String
    is (case A is
-          when Files_Button => "Files", when Markdown_Button => "Markdown",
-          when Save_Button => "Save", when Undo_Button => "Undo",
+          when File_Button => "File", when Markdown_Button => "Markdown",
+          when Undo_Button => "Undo",
           when Redo_Button => "Redo", when Cut_Button => "Cut", when Copy_Button => "Copy",
-          when Paste_Button => "Paste", when Paragraph_Button => "Paragraph",
-          when H1_Button => "Heading 1", when H2_Button => "Heading 2", when H3_Button => "Heading 3",
+          when Paste_Button => "Paste", when Style_Button => "Style",
           when Bold_Button => "Bold", when Italic_Button => "Italic", when Code_Button => "Code",
-          when Bullets_Button => "Bullets", when Numbers_Button => "Numbers", when Quote_Button => "Quote",
+          when Lists_Button => "Lists", when Quote_Button => "Quote",
           when Code_Block_Button => "Code block", when Link_Button => "Link",
           when Picture_Button => "Picture", when Rule_Button => "Line");
 
    --  A wider gap after these: the toolbar's groups.
    Ends_Group : constant array (Action) of Boolean :=
-     [Save_Button | Redo_Button | Paste_Button | H3_Button | Code_Button | Code_Block_Button => True,
+     [Markdown_Button | Redo_Button | Paste_Button | Style_Button | Code_Button | Code_Block_Button => True,
       others => False];
 
+   --  The menus' items.
+   type Item is
+     (Open_Item, Save_Item, Files_Item, Quit_Item,
+      Paragraph_Item, H1_Item, H2_Item, H3_Item, H4_Item, H5_Item, H6_Item,
+      Bullets_Item, Numbers_Item, No_List_Item, Indent_Item, Outdent_Item);
+   subtype File_Item is Item range Open_Item .. Quit_Item;
+   subtype Style_Item is Item range Paragraph_Item .. H6_Item;
+   subtype List_Item is Item range Bullets_Item .. Outdent_Item;
+
+   --  The items of a menu.
+   function First_Of (M : Menu_Button) return Item
+   is (case M is when File_Button => File_Item'First, when Style_Button => Style_Item'First,
+                 when Lists_Button => List_Item'First);
+   function Last_Of (M : Menu_Button) return Item
+   is (case M is when File_Button => File_Item'Last, when Style_Button => Style_Item'Last,
+                 when Lists_Button => List_Item'Last);
+   function In_Menu (I : Item; M : Menu_Button) return Boolean is (I in First_Of (M) .. Last_Of (M));
+   --  The menu Left (By -1) or Right (By 1) of M on the toolbar, round.
+   function Beside (M : Menu_Button; By : Integer) return Menu_Button
+   is (case M is
+          when File_Button => (if By > 0 then Style_Button else Lists_Button),
+          when Style_Button => (if By > 0 then Lists_Button else File_Button),
+          when Lists_Button => (if By > 0 then File_Button else Style_Button));
+   function Level_Of (I : Style_Item) return Heading_Level
+   is (case I is
+          when Paragraph_Item => 0, when H1_Item => 1, when H2_Item => 2, when H3_Item => 3,
+          when H4_Item => 4, when H5_Item => 5, when H6_Item => 6);
+   function Style_Name (Level : Heading_Level) return String
+   is (if Level = 0 then "Paragraph" else "Heading" & Heading_Level'Image (Level));
+
+   Menu_Open : Boolean := False;
+   Menu      : Menu_Button := File_Button;   --  which one, when one is open
+   Lit       : Item := Open_Item;            --  the item the keys or the pointer are on
+   Items     : array (Item) of Rect := [others => (0, 0, 0, 0)];
+   Menu_Area : Rect := (0, 0, 0, 0);
+   Item_Held : Boolean := False;             --  the button went down on an item
+
    Buttons    : array (Action) of Rect := [others => (0, 0, 0, 0)];
-   Held       : Action := Files_Button;   --  the button pressed, while it is
+   Held       : Action := File_Button;    --  the button pressed, while it is
    Holding    : Boolean := False;
 
    --  An action waiting for its key again: unsaved changes would be lost.
@@ -571,24 +618,29 @@ procedure Scriptor.Main is
 
    function Has_Document return Boolean is (Length (Path) > 0);
 
+   function Face (A : Action) return String
+   is (case A is
+          when File_Button => "File ▾",
+          when Lists_Button => "Lists ▾",
+          when Style_Button => (if Has_Document then Style_Name (Heading_Of (B)) else "Style") & " ▾",
+          when others => Label (A));
+
    function State (A : Action) return Button_State is
       Here : constant Boolean :=
         Pointer_X >= 0 and then Pointer_Y >= 0 and then Contains (Buttons (A), Pointer_X, Pointer_Y);
       On   : Boolean := False;   --  what the cursor's text already is
    begin
-      if A not in Files_Button | Markdown_Button and then not Has_Document then
+      if A not in File_Button | Markdown_Button and then not Has_Document then
          return Disabled;
       end if;
       case A is
-         when Save_Button => if not Modified (B) then return Disabled; end if;
          when Undo_Button => if not Can_Undo (B) then return Disabled; end if;
          when Redo_Button => if not Can_Redo (B) then return Disabled; end if;
          when Cut_Button | Copy_Button => if not Has_Selection (B) then return Disabled; end if;
-         when Files_Button => On := Show_Files;
+         when File_Button | Style_Button => On := Menu_Open and then Menu = A;
+         when Lists_Button =>
+            On := (Menu_Open and then Menu = A) or else In_List (B, Bullets) or else In_List (B, Numbers);
          when Markdown_Button => On := Show_Markdown;
-         when H1_Button => On := Heading_Of (B) = 1;
-         when H2_Button => On := Heading_Of (B) = 2;
-         when H3_Button => On := Heading_Of (B) = 3;
          when Bold_Button => On := Inline_Mark (B, Strong);
          when Italic_Button => On := Inline_Mark (B, Emphasis);
          when Code_Button => On := Inline_Mark (B, Code);
@@ -598,22 +650,146 @@ procedure Scriptor.Main is
               elsif Here then Hovered else Idle);
    end State;
 
+   function Item_Label (I : Item) return String
+   is (case I is
+          when Open_Item => "Open…", when Save_Item => "Save",
+          when Files_Item => (if Show_Files then "Hide the files" else "Show the files"),
+          when Quit_Item => "Quit",
+          when Style_Item => Style_Name (Level_Of (I)),
+          when Bullets_Item => "Bullets", when Numbers_Item => "Numbers", when No_List_Item => "No list",
+          when Indent_Item => "Indent more", when Outdent_Item => "Indent less");
+
+   function Item_Keys (I : Item) return String
+   is (case I is
+          when Open_Item => "Ctrl+O", when Save_Item => "Ctrl+S", when Quit_Item => "Esc",
+          when Indent_Item => "Tab", when Outdent_Item => "Shift+Tab",
+          when others => "");
+
+   function Usable (I : Item) return Boolean
+   is (case I is
+          when Save_Item => Has_Document and then Modified (B),
+          when Indent_Item => Has_Document and then Can_Indent (B),
+          when Outdent_Item => Has_Document and then Can_Outdent (B),
+          when Style_Item | Bullets_Item | Numbers_Item | No_List_Item => Has_Document,
+          when others => True);
+
+   function Current (I : Item) return Boolean
+   is (Has_Document
+       and then (case I is
+                    when Style_Item => Heading_Of (B) = Level_Of (I),
+                    when Bullets_Item => In_List (B, Bullets),
+                    when Numbers_Item => In_List (B, Numbers),
+                    when No_List_Item => not In_List (B, Bullets) and then not In_List (B, Numbers),
+                    when others => False));
+
+   --  Open M's menu, the keys on its current or first usable item.
+   procedure Open_Menu (M : Menu_Button) is
+   begin
+      Menu_Open := True;
+      Menu := M;
+      Item_Held := False;
+      if M = File_Button then
+         Lit := (if Usable (Save_Item) then Save_Item else Open_Item);
+      else
+         Lit := First_Of (M);
+         for I in First_Of (M) .. Last_Of (M) loop
+            if Current (I) then
+               Lit := I;
+            end if;
+         end loop;
+      end if;
+   end Open_Menu;
+
+   --  The next usable item of the open menu, By (+1 or -1) from Lit, round.
+   procedure Move_Lit (By : Integer) is
+      First : constant Item := First_Of (Menu);
+      Last  : constant Item := Last_Of (Menu);
+      I     : Item := Lit;
+   begin
+      for Tries in 1 .. Item'Pos (Last) - Item'Pos (First) + 1 loop
+         if By > 0 then
+            I := (if I = Last then First else Item'Succ (I));
+         else
+            I := (if I = First then Last else Item'Pred (I));
+         end if;
+         if Usable (I) then
+            Lit := I;
+            return;
+         end if;
+      end loop;
+   end Move_Lit;
+
+   procedure Show_The_Files is
+   begin
+      Show_Files := True;
+      In_Files := True;
+      if Length (Path) > 0 then
+         Lector.Tree.Reveal (Files, To_String (Path));
+      end if;
+   end Show_The_Files;
+
+   --  Leaving, asking first when there are unsaved changes.
+   procedure Quit (Leave : in out Boolean) is
+   begin
+      if Modified (B) and then Asked /= Leave_Waits then
+         Asked := Leave_Waits;
+      else
+         Leave := True;
+      end if;
+   end Quit;
+
+   procedure Choose_Item (I : Item; Leave : in out Boolean) is
+   begin
+      Menu_Open := False;
+      if not Usable (I) then
+         return;
+      end if;
+      case I is
+         when Open_Item => Show_The_Files;
+         when Save_Item => Save;
+         when Files_Item =>
+            Show_Files := not Show_Files;
+            In_Files := Show_Files and then not Has_Document;
+         when Quit_Item => Quit (Leave);
+         when Style_Item =>
+            Set_Heading (B, Level_Of (I));
+            In_Files := False;
+            Edited;
+         when List_Item =>
+            --  The list the line is in, made another kind or none; the
+            --  kind it already is stays.
+            if not Current (I) then
+               case List_Item (I) is
+                  when No_List_Item => Remove_List (B);
+                  when Bullets_Item => Make_List (B, Bullets);
+                  when Numbers_Item => Make_List (B, Numbers);
+                  when Indent_Item => Scriptor.Buffers.Indent_Item (B);
+                  when Outdent_Item => Scriptor.Buffers.Outdent_Item (B);
+               end case;
+               In_Files := False;
+               Edited;
+            end if;
+      end case;
+   end Choose_Item;
+
    procedure Act (A : Action) is
    begin
       if State (A) = Disabled then
          return;
       end if;
       case A is
-         when Files_Button =>
-            Show_Files := not Show_Files;
-            In_Files := Show_Files and then not Has_Document;
+         when Menu_Button =>
+            if Menu_Open and then Menu = A then
+               Menu_Open := False;
+            else
+               Open_Menu (A);
+            end if;
             return;
          when Markdown_Button =>
             Show_Markdown := not Show_Markdown;
             On_Page := On_Page or else not Show_Markdown;
             Forget_Layout (P);   --  the page's width changes
             return;
-         when Save_Button => Save; return;
          when Undo_Button => Undo (B);
          when Redo_Button => Redo (B);
          when Cut_Button =>
@@ -621,15 +797,9 @@ procedure Scriptor.Main is
             Cut (B);
          when Copy_Button => Set_Clipboard (Selected (B));
          when Paste_Button => Insert (B, Clipboard);
-         when Paragraph_Button => Set_Heading (B, 0);
-         when H1_Button => Set_Heading (B, (if Heading_Of (B) = 1 then 0 else 1));
-         when H2_Button => Set_Heading (B, (if Heading_Of (B) = 2 then 0 else 2));
-         when H3_Button => Set_Heading (B, (if Heading_Of (B) = 3 then 0 else 3));
          when Bold_Button => Toggle_Inline (B, Strong);
          when Italic_Button => Toggle_Inline (B, Emphasis);
          when Code_Button => Toggle_Inline (B, Code);
-         when Bullets_Button => Toggle_List (B, Bullets);
-         when Numbers_Button => Toggle_List (B, Numbers);
          when Quote_Button => Toggle_Quote (B);
          when Code_Block_Button => Toggle_Code_Block (B);
          when Link_Button | Picture_Button =>
@@ -652,14 +822,16 @@ procedure Scriptor.Main is
    begin
       for A in Action loop
          declare
-            W : constant Positive := Button_Width (Look, Label (A));
+            --  Style is as wide as its widest name, so nothing moves as it changes.
+            W : constant Positive :=
+              (if A = Style_Button then Button_Width (Look, "Paragraph ▾") else Button_Width (Look, Face (A)));
          begin
             if X + W > Area.X + Area.Width and then X > Area.X then
                X := Area.X;
                Y := Y + H + G / 2;
             end if;
             Buttons (A) := (X, Y, W, H);
-            X := X + W + (if Ends_Group (A) then 2 * G else G / 2);
+            X := X + W + (if Ends_Group (A) then G + G / 4 else G / 3);
          end;
       end loop;
       return Y + H - Area.Y;
@@ -707,6 +879,53 @@ procedure Scriptor.Main is
       end;
    end Words_In;
 
+   --  The open menu, under its button, over whatever is there.
+   procedure Draw_Menu (Look : in out Style) is
+      G      : constant Positive := Gap (Look);
+      H      : constant Positive := Field_Height (Look);
+      First  : constant Item := First_Of (Menu);
+      Last   : constant Item := Last_Of (Menu);
+      Mark   : constant Natural := Look.Regular.Width ("• ");
+      Wide   : Natural := Buttons (Menu).Width;
+      Y      : Integer;
+   begin
+      for I in First .. Last loop
+         Wide := Natural'Max
+           (Wide, Mark + Look.Regular.Width (Item_Label (I)) + 3 * G + Look.Regular.Width (Item_Keys (I)) + G);
+      end loop;
+      Menu_Area := (Buttons (Menu).X, Buttons (Menu).Y + Buttons (Menu).Height + 2,
+                    Wide, (Item'Pos (Last) - Item'Pos (First) + 1) * H + 2 * Look.Unit);
+      C.Fill (Menu_Area, Look.Look.Surface);
+      C.Frame (Menu_Area, Look.Look.Line, Look.Unit);
+      Y := Menu_Area.Y + Look.Unit;
+      for I in First .. Last loop
+         declare
+            Row  : constant Rect := (Menu_Area.X + Look.Unit, Y, Menu_Area.Width - 2 * Look.Unit, H);
+            Text : constant Integer := Y + (H - Look.Regular.Line_Height) / 2;
+            Ink  : constant Tabula.Color := (if Usable (I) then Look.Look.Ink else Look.Look.Line);
+         begin
+            Items (I) := Row;
+            if I = Lit and then Usable (I) then
+               C.Fill (Row, Look.Look.Bar);
+               C.Fill (Take_Left (Row, Natural'Min (Row.Width, 3 * Look.Unit)), Look.Look.Accent);
+            end if;
+            if Current (I) then
+               Look.Regular.Draw (C, Row.X + G, Text, "•", Look.Look.Accent);
+            end if;
+            if Current (I) then
+               Look.Bold.Draw (C, Row.X + G + Mark, Text, Item_Label (I), Ink);
+            else
+               Look.Regular.Draw (C, Row.X + G + Mark, Text, Item_Label (I), Ink);
+            end if;
+            if Item_Keys (I) /= "" then
+               Look.Regular.Draw (C, Row.X + Row.Width - G - Look.Regular.Width (Item_Keys (I)), Text,
+                                  Item_Keys (I), Look.Look.Label);
+            end if;
+            Y := Y + H;
+         end;
+      end loop;
+   end Draw_Menu;
+
    procedure Screen is
       Look   : constant access Style := Lector.Pages.Look (P);
       Bars   : constant Positive := Bar_Height (Look.all);
@@ -727,7 +946,7 @@ procedure Scriptor.Main is
            Name & (if Length (Path) > 0 and then Modified (B) then "  (unsaved)" else ""), Strong => True);
       Top := Bars + G + Place_Buttons (Look.all, (G, Bars + G, All_Of.Width - 2 * G, 1)) + G;
       for A in Action loop
-         Button (Look.all, C, Buttons (A), Label (A), State (A));
+         Button (Look.all, C, Buttons (A), Face (A), State (A));
       end loop;
       declare
          Body_Area : constant Rect := (G, Top, All_Of.Width - 2 * G, All_Of.Height - Bars - G - Top);
@@ -808,6 +1027,10 @@ procedure Scriptor.Main is
             end if;
          end;
       end;
+      Menu_Area := (0, 0, 0, 0);
+      if Menu_Open then
+         Draw_Menu (Look.all);
+      end if;
       if Address_For /= No_Address then
          declare
             Ask   : constant String :=
@@ -903,6 +1126,66 @@ procedure Scriptor.Main is
          end if;
          return;
       end if;
+      if Menu_Open then
+         case E.Kind is
+            when Pointer_Moved =>
+               for I in Item loop
+                  if Contains (Menu_Area, E.X, E.Y) and then Contains (Items (I), E.X, E.Y) and then Usable (I)
+                    and then In_Menu (I, Menu)
+                  then
+                     Lit := I;
+                  end if;
+               end loop;
+            when Button_Down =>
+               if Contains (Menu_Area, E.X, E.Y) then
+                  Item_Held := True;
+                  return;
+               elsif not (for some A in Action => Contains (Buttons (A), E.X, E.Y)) then
+                  Menu_Open := False;   --  a click away closes it, and does nothing else
+                  return;
+               elsif not Contains (Buttons (Menu), E.X, E.Y) then
+                  Menu_Open := False;   --  another button: it does what it does
+               end if;
+            when Button_Up =>
+               if Item_Held then
+                  Item_Held := False;
+                  for I in Item loop
+                     if Contains (Menu_Area, E.X, E.Y) and then Contains (Items (I), E.X, E.Y)
+                       and then In_Menu (I, Menu)
+                     then
+                        Choose_Item (I, Leave);
+                     end if;
+                  end loop;
+                  return;
+               end if;
+            when Key_Press =>
+               if not E.Ctrl then
+                  case E.Pressed is
+                     when Up => Move_Lit (-1); return;
+                     when Down => Move_Lit (1); return;
+                     when Enter => Choose_Item (Lit, Leave); return;
+                     when Escape => Menu_Open := False; return;
+                     when Left | Right =>
+                        declare
+                           Next : Menu_Button := Beside (Menu, (if E.Pressed = Right then 1 else -1));
+                        begin
+                           if State (Next) = Disabled then   --  no document: only File
+                              Next := Beside (Next, (if E.Pressed = Right then 1 else -1));
+                           end if;
+                           if State (Next) /= Disabled then
+                              Open_Menu (Next);
+                           end if;
+                        end;
+                        return;
+                     when others => null;
+                  end case;
+               end if;
+               Menu_Open := False;   --  any other key closes it and is done as usual
+            when Typed => return;    --  nothing is typed under an open menu
+            when Wheel => Menu_Open := False;
+            when others => null;
+         end case;
+      end if;
       case E.Kind is
          when Close =>
             Leave := True;   --  the window manager's close: the user chose it
@@ -985,22 +1268,18 @@ procedure Scriptor.Main is
                Edited;
             end if;
          when Key_Press =>
-            if E.Ctrl and then E.Letter = 'o' then
-               Show_Files := True;
-               In_Files := True;
-               if Length (Path) > 0 then
-                  Lector.Tree.Reveal (Files, To_String (Path));
-               end if;
+            if E.Alt and then E.Letter = 'f' then
+               Open_Menu (File_Button);
+            elsif E.Ctrl and then E.Letter = 'o' then
+               Show_The_Files;
             elsif E.Ctrl and then E.Letter = 's' then
                Save;
                Asked := Nothing_Waits;
             elsif E.Pressed = Escape then
                if In_Files and then Length (Path) > 0 then
                   In_Files := False;
-               elsif Modified (B) and then Asked /= Leave_Waits then
-                  Asked := Leave_Waits;
                else
-                  Leave := True;
+                  Quit (Leave);
                end if;
             elsif In_Files then
                case E.Pressed is
@@ -1077,7 +1356,15 @@ procedure Scriptor.Main is
                         when Backspace => Page_Backspace;
                         when Delete    => Page_Delete;
                         when Enter     => Page_Enter (B);
-                        when Tab       => Insert (B, [1 => ASCII.HT]);
+                        --  On an item, Tab nests it and Shift+Tab takes it up a level.
+                        when Tab       =>
+                           if E.Shift then
+                              Outdent_Item (B);
+                           elsif Can_Indent (B) then
+                              Indent_Item (B);
+                           elsif not (In_List (B, Bullets) or else In_List (B, Numbers)) then
+                              Insert (B, [1 => ASCII.HT]);
+                           end if;
                         when others    => null;
                      end case;
                   end;
@@ -1108,7 +1395,8 @@ procedure Scriptor.Main is
    --  does. Keys: enter tab esc left right up down home end pgup pgdn bksp
    --  del, each also as shift+KEY and ctrl+KEY; ctrl+LETTER; "type:TEXT"
    --  types TEXT with _ for a space; "click:X,Y" and "drag:X,Y" (to there,
-   --  the button held, then let go).
+   --  the button held, then let go); "item:LABEL" an item of the open
+   --  menu, "alt+LETTER".
    procedure Play (Script : String) is
       Leave : Boolean := False;
       I     : Positive := Script'First;
@@ -1165,6 +1453,34 @@ procedure Scriptor.Main is
                         Handle ((Kind => Typed, Text => To_Unbounded_String (T (K .. K))), Leave);
                      end loop;
                   end;
+               elsif W'Length > 5 and then W (W'First .. W'First + 4) = "item:" then
+                  --  An item of the open menu by its label, _ for a space.
+                  declare
+                     Name  : String := W (W'First + 5 .. W'Last);
+                     Found : Boolean := False;
+                  begin
+                     for Ch of Name loop
+                        if Ch = '_' then
+                           Ch := ' ';
+                        end if;
+                     end loop;
+                     Screen;   --  lays the menu out
+                     for I in Item loop
+                        if Menu_Open and then Item_Label (I) = Name and then In_Menu (I, Menu) then
+                           Handle ((Kind => Pointer_Moved, X => Items (I).X + 2, Y => Items (I).Y + 2), Leave);
+                           Handle ((Kind => Button_Down, X => Items (I).X + 2, Y => Items (I).Y + 2), Leave);
+                           Handle ((Kind => Button_Up, X => Items (I).X + 2, Y => Items (I).Y + 2), Leave);
+                           Found := True;
+                           exit;
+                        end if;
+                     end loop;
+                     if not Found then
+                        raise Constraint_Error with "--keys: no item " & Name & " in an open menu";
+                     end if;
+                  end;
+               elsif W'Length = 5 and then W (W'First .. W'First + 3) = "alt+" then
+                  Handle ((Kind => Key_Press, Pressed => Other, Letter => W (W'Last), Ctrl => False, Shift => False,
+                           Alt => True), Leave);
                elsif W'Length > 7 and then W (W'First .. W'First + 6) = "button:" then
                   --  A toolbar button by its label, _ for a space.
                   declare

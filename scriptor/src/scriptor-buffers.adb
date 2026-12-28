@@ -504,16 +504,453 @@ package body Scriptor.Buffers is
       return Kind;
    end Kind_Of;
 
-   function Heading_Of (B : Buffer) return Heading_Level is
-      N     : constant Positive := Line_Of (B, B.Cursor);
-      L     : constant String := To_String (Lines_Of (B, N, N) (N));
-      Kind  : Mark_Found;
-      From  : Positive;
-      Level : Heading_Level;
+   ------------------------------------------------------------ lists
+
+   --  A line's marks as Libellus reads them inside the lists above it: in
+   --  an item, a line's marks may stand up to three spaces past where the
+   --  item's text begins, so a nested item can be indented any depth.
+   --  Indent is the spaces before the marks; Text_From as in Leading.
+   procedure Marks_In (A : Line_Array; N : Positive; Kind : out Mark_Found; Text_From : out Positive;
+                       Level : out Heading_Level; Indent : out Natural)
+   is
+      Columns : array (1 .. 100) of Natural := [others => 0];   --  where open items' text begins
+      Top     : Natural := 0;
    begin
-      Leading (L, Kind, From, Level);
+      Kind := No_Mark;
+      Level := 0;
+      Indent := 0;
+      Text_From := 1;
+      for M in A'First .. N loop
+         declare
+            L : constant String := To_String (A (M));
+            S : Natural := 0;
+         begin
+            while S < L'Length and then L (L'First + S) = ' ' loop
+               S := S + 1;
+            end loop;
+            if not Blank (L) then
+               --  Out of every item whose text this line does not reach.
+               while Top > 0 and then S < Columns (Top) loop
+                  Top := Top - 1;
+               end loop;
+            end if;
+            if not Blank (L) or else M = N then
+               declare
+                  Base : constant Natural := (if Top > 0 then Columns (Top) else 0);
+                  K    : Mark_Found := No_Mark;
+                  F    : Positive := L'First;
+                  Lv   : Heading_Level := 0;
+               begin
+                  if S < L'Length and then S >= Base and then S - Base <= 3 then
+                     Leading (L (L'First + S .. L'Last), K, F, Lv);
+                  end if;
+                  if M = N then
+                     Kind := K;
+                     Text_From := (if K = No_Mark then L'First else F);
+                     Level := Lv;
+                     Indent := S;
+                     return;
+                  end if;
+                  if K in Bullet_Mark | Number_Mark and then Top < Columns'Last then
+                     Top := Top + 1;
+                     Columns (Top) := F - L'First;
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+   end Marks_In;
+
+   function Is_Item (A : Line_Array; N : Positive) return Boolean is
+      Kind   : Mark_Found;
+      From   : Positive;
+      Level  : Heading_Level;
+      Indent : Natural;
+   begin
+      Marks_In (A, N, Kind, From, Level, Indent);
+      return Kind in Bullet_Mark | Number_Mark;
+   end Is_Item;
+
+   function Spaces (L : String) return Natural is
+      S : Natural := 0;
+   begin
+      while S < L'Length and then L (L'First + S) = ' ' loop
+         S := S + 1;
+      end loop;
+      return S;
+   end Spaces;
+
+   function Item_Indent (A : Line_Array; N : Positive) return Natural is (Spaces (To_String (A (N))));
+
+   --  Where the text of item N begins, counted from 0 at the line's start.
+   function Text_Column (A : Line_Array; N : Positive) return Natural is
+      Kind   : Mark_Found;
+      From   : Positive;
+      Level  : Heading_Level;
+      Indent : Natural;
+   begin
+      Marks_In (A, N, Kind, From, Level, Indent);
+      return From - 1;
+   end Text_Column;
+
+   --  The last line of item N with what is under it: the lines after it
+   --  that reach its text column (the blank lines between them too).
+   function Block_End (A : Line_Array; N : Positive) return Positive is
+      Column : constant Natural := Text_Column (A, N);
+      Last   : Positive := N;
+   begin
+      for M in N + 1 .. A'Last loop
+         declare
+            L : constant String := To_String (A (M));
+         begin
+            if not Blank (L) then
+               exit when Spaces (L) < Column;
+               Last := M;
+            end if;
+         end;
+      end loop;
+      return Last;
+   end Block_End;
+
+   --  The item before N at N's depth in the same list, 0 for none.
+   function Sibling_Before (A : Line_Array; N : Positive) return Natural is
+      Indent : constant Natural := Item_Indent (A, N);
+   begin
+      for M in reverse A'First .. N - 1 loop
+         declare
+            L : constant String := To_String (A (M));
+         begin
+            if not Blank (L) then
+               if Spaces (L) < Indent then
+                  return 0;
+               elsif Spaces (L) = Indent then
+                  return (if Is_Item (A, M) then M else 0);
+               end if;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Sibling_Before;
+
+   --  The item N is in, 0 for none.
+   function Parent_Of (A : Line_Array; N : Positive) return Natural is
+      Indent : constant Natural := Item_Indent (A, N);
+   begin
+      for M in reverse A'First .. N - 1 loop
+         declare
+            L : constant String := To_String (A (M));
+         begin
+            if not Blank (L) and then Spaces (L) < Indent then
+               return (if Is_Item (A, M) then M else 0);
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Parent_Of;
+
+   --  L with By more spaces before it, or -By fewer.
+   function Shifted (L : String; By : Integer) return String is
+   begin
+      if Blank (L) or else By = 0 then
+         return L;
+      elsif By > 0 then
+         return [1 .. By => ' '] & L;
+      else
+         return L (L'First + Natural'Min (-By, Spaces (L)) .. L'Last);
+      end if;
+   end Shifted;
+
+   procedure Shift (A : in out Line_Array; First, Last : Positive; By : Integer) is
+   begin
+      for M in First .. Last loop
+         A (M) := To_Unbounded_String (Shifted (To_String (A (M)), By));
+      end loop;
+   end Shift;
+
+   --  The number an item at N's depth would have after its sibling: one
+   --  more than a numbered sibling's, else 1.
+   function Next_Number (A : Line_Array; Sibling : Natural) return Positive is
+   begin
+      if Sibling > 0 then
+         declare
+            L : constant String := To_String (A (Sibling));
+            I : constant Positive := L'First + Spaces (L);
+            J : Natural := I;
+         begin
+            while J <= L'Last and then L (J) in '0' .. '9' loop
+               J := J + 1;
+            end loop;
+            if J > I and then J - I <= 9 then
+               return Natural'Value (L (I .. J - 1)) + 1;
+            end if;
+         end;
+      end if;
+      return 1;
+   end Next_Number;
+
+   function Image_Of (N : Natural) return String is
+      S : constant String := Natural'Image (N);
+   begin
+      return S (S'First + 1 .. S'Last);
+   end Image_Of;
+
+   --  The whole text from A, the cursor on line Line, Column bytes into
+   --  its text (as Text_Column counts), or at its text's start when
+   --  Column is negative. With Select_Last > 0, lines Select_First ..
+   --  Select_Last are selected instead, as a format over several lines
+   --  leaves them.
+   procedure Put_All (B : in out Buffer; A : Line_Array; Line : Positive; Column : Integer;
+                      Select_First : Positive := 1; Select_Last : Natural := 0)
+   is
+      Joined : Unbounded_String;
+      At_Pos : Natural := 0;
+      From   : Natural := 0;
+      To     : Natural := 0;
+   begin
+      for M in A'Range loop
+         if M = Select_First then
+            From := Length (Joined);
+         end if;
+         if M = Line then
+            declare
+               L      : constant String := To_String (A (M));
+               Column_Max : constant Natural :=
+                 L'Length - (if L'Length > 0 and then L (L'Last) = ASCII.CR then 1 else 0);
+            begin
+               At_Pos := Length (Joined)
+                 + Natural'Min (Column_Max, Text_Column (A, M) + Natural'Max (0, Column));
+            end;
+         end if;
+         Append (Joined, A (M));
+         if M = Select_Last then
+            To := Length (Joined);
+         end if;
+         if M < A'Last then
+            Append (Joined, LF);
+         end if;
+      end loop;
+      if To_String (Joined) = To_String (B.Data) then
+         return;
+      end if;
+      if Select_Last > 0 and then Select_Last > Select_First then
+         Replace_Selecting (B, 0, Length (B), To_String (Joined), From + 1, To);
+      else
+         Replace_Selecting (B, 0, Length (B), To_String (Joined), At_Pos + 1, 0);
+      end if;
+   end Put_All;
+
+   --  The cursor's line, and how far into its text it is.
+   procedure Cursor_Place (B : Buffer; A : Line_Array; Line : out Positive; Column : out Integer) is
+   begin
+      Line := Line_Of (B, B.Cursor);
+      Column := B.Cursor - Line_First (B, Line) - Text_Column (A, Line);
+   end Cursor_Place;
+
+   function Heading_Of (B : Buffer) return Heading_Level is
+      N      : constant Positive := Line_Of (B, B.Cursor);
+      Kind   : Mark_Found;
+      From   : Positive;
+      Level  : Heading_Level;
+      Indent : Natural;
+   begin
+      Marks_In (Lines_Of (B, 1, N), N, Kind, From, Level, Indent);
       return (if Kind = Heading_Mark then Level else 0);
    end Heading_Of;
+
+   function Can_Indent (B : Buffer) return Boolean is
+      N : constant Positive := Line_Of (B, Selection_First (B));
+      A : constant Line_Array := Lines_Of (B, 1, Line_Count (B));
+   begin
+      return Is_Item (A, N) and then Sibling_Before (A, N) > 0;
+   end Can_Indent;
+
+   function Can_Outdent (B : Buffer) return Boolean is
+      N : constant Positive := Line_Of (B, Selection_First (B));
+      A : constant Line_Array := Lines_Of (B, 1, Line_Count (B));
+   begin
+      return Is_Item (A, N) and then Item_Indent (A, N) > 0;
+   end Can_Outdent;
+
+   --  The touched lines from the first item among them, with what is under
+   --  the last, moved By spaces (those indented at least as far as it).
+   procedure Move_Items (B : in out Buffer; A : in out Line_Array; N, Last : Positive; By : Integer) is
+      Indent : constant Natural := Item_Indent (A, N);
+      Line   : Positive;
+      Column : Integer;
+      Upto   : Positive := Natural'Max (Last, Block_End (A, N));
+   begin
+      Cursor_Place (B, A, Line, Column);
+      for M in N .. Last loop
+         if Is_Item (A, M) then
+            Upto := Positive'Max (Upto, Block_End (A, M));
+         end if;
+      end loop;
+      for M in N .. Upto loop
+         if Spaces (To_String (A (M))) >= Indent then
+            A (M) := To_Unbounded_String (Shifted (To_String (A (M)), By));
+         end if;
+      end loop;
+      Put_All (B, A, Line, Column, N, Last);
+   end Move_Items;
+
+   procedure Indent_Item (B : in out Buffer) is
+      F, L : Positive;
+      A    : Line_Array := Lines_Of (B, 1, Line_Count (B));
+   begin
+      Touched (B, F, L);
+      if not Is_Item (A, F) then
+         return;
+      end if;
+      declare
+         Sibling : constant Natural := Sibling_Before (A, F);
+      begin
+         if Sibling = 0 then
+            return;
+         end if;
+         declare
+            By    : constant Integer := Text_Column (A, Sibling) - Item_Indent (A, F);
+            Nests : Boolean := True;   --  the first item of a list under the sibling
+            Text  : constant String := To_String (A (F));
+         begin
+            for M in Sibling + 1 .. F - 1 loop
+               if Is_Item (A, M) and then Item_Indent (A, M) = Text_Column (A, Sibling) then
+                  Nests := False;
+               end if;
+            end loop;
+            --  A numbered item that begins a list there is its 1.
+            if Nests and then Text (Text'First + Spaces (Text)) in '0' .. '9' then
+               declare
+                  I : constant Positive := Text'First + Spaces (Text);
+                  J : Positive := I;
+               begin
+                  while J <= Text'Last and then Text (J) in '0' .. '9' loop
+                     J := J + 1;
+                  end loop;
+                  A (F) := To_Unbounded_String (Text (Text'First .. I - 1) & "1" & Text (J .. Text'Last));
+               end;
+            end if;
+            Move_Items (B, A, F, L, By);
+         end;
+      end;
+   end Indent_Item;
+
+   procedure Outdent_Item (B : in out Buffer) is
+      F, L : Positive;
+      A    : Line_Array := Lines_Of (B, 1, Line_Count (B));
+   begin
+      Touched (B, F, L);
+      if not Is_Item (A, F) or else Item_Indent (A, F) = 0 then
+         return;
+      end if;
+      declare
+         Parent : constant Natural := Parent_Of (A, F);
+         To     : constant Natural := (if Parent > 0 then Item_Indent (A, Parent) else 0);
+      begin
+         Move_Items (B, A, F, L, To - Item_Indent (A, F));
+      end;
+   end Outdent_Item;
+
+   procedure Make_List (B : in out Buffer; Kind : List_Kind) is
+      F, L   : Positive;
+      A      : Line_Array := Lines_Of (B, 1, Line_Count (B));
+      Line   : Positive;
+      Column : Integer;
+      Want   : constant Mark_Found := (if Kind = Bullets then Bullet_Mark else Number_Mark);
+   begin
+      Touched (B, F, L);
+      Cursor_Place (B, A, Line, Column);
+      for M in F .. L loop
+         declare
+            Old    : constant String := To_String (A (M));
+            K      : Mark_Found;
+            From   : Positive;
+            Level  : Heading_Level;
+            Indent : Natural;
+         begin
+            Marks_In (A, M, K, From, Level, Indent);
+            if (not Blank (Old) or else F = L) and then K /= Want then
+               declare
+                  Item    : constant Boolean := K in Bullet_Mark | Number_Mark;
+                  Lead    : constant String := [1 .. (if Item or else K = No_Mark then Indent else 0) => ' '];
+                  Text    : constant String :=
+                    (if K = No_Mark then Old (Old'First + Natural'Min (Indent, Old'Length) .. Old'Last)
+                     elsif K = Quote_Mark then Old else Old (From .. Old'Last));
+                  Marker  : constant String :=
+                    (if Kind = Bullets then "- " else Image_Of (Next_Number (A, Sibling_Before (A, M))) & ". ");
+                  Before  : constant Natural := Text_Column (A, M);
+                  Under   : constant Positive := (if Item then Block_End (A, M) else M);
+               begin
+                  A (M) := To_Unbounded_String (Lead & Marker & Text);
+                  --  What was under it keeps under it.
+                  if Item and then Under > M then
+                     Shift (A, M + 1, Under, Lead'Length + Marker'Length - Before);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      Put_All (B, A, Line, Column, F, L);
+   end Make_List;
+
+   procedure Remove_List (B : in out Buffer) is
+      F, L   : Positive;
+      A      : Line_Array := Lines_Of (B, 1, Line_Count (B));
+      Line   : Positive;
+      Column : Integer;
+      Last   : Natural := 0;   --  the last line made a paragraph
+      First  : Natural := 0;
+   begin
+      Touched (B, F, L);
+      Cursor_Place (B, A, Line, Column);
+      for M in F .. L loop
+         if Is_Item (A, M) then
+            declare
+               Old    : constant String := To_String (A (M));
+               Before : constant Natural := Text_Column (A, M);
+               Under  : constant Positive := Block_End (A, M);
+            begin
+               A (M) := To_Unbounded_String (Old (Old'First + Before .. Old'Last));
+               if Under > M then
+                  Shift (A, M + 1, Under, -Before);
+               end if;
+               First := (if First = 0 then M else First);
+               Last := M;
+            end;
+         end if;
+      end loop;
+      if First = 0 then
+         return;
+      end if;
+      --  A paragraph of its own: blank lines around it, where there is text.
+      declare
+         Before : constant Boolean := First > A'First and then not Blank (To_String (A (First - 1)));
+         After  : constant Boolean := Last < A'Last and then not Blank (To_String (A (Last + 1)));
+         R      : Line_Array (1 .. A'Length + Boolean'Pos (Before) + Boolean'Pos (After));
+         K      : Positive := 1;
+         Moved  : Positive := Line;
+      begin
+         for M in A'Range loop
+            if M = First and then Before then
+               R (K) := Null_Unbounded_String;
+               K := K + 1;
+            end if;
+            if M = Line then
+               Moved := K;
+            end if;
+            R (K) := A (M);
+            K := K + 1;
+            if M = Last and then After then
+               R (K) := Null_Unbounded_String;
+               K := K + 1;
+            end if;
+         end loop;
+         --  The touched lines where they are now: a blank line went in
+         --  before First, and one after Last.
+         Put_All (B, R, Moved, Column,
+                  F + (if F >= First then Boolean'Pos (Before) else 0),
+                  L + Boolean'Pos (Before) + (if L > Last then Boolean'Pos (After) else 0));
+      end;
+   end Remove_List;
 
    procedure Set_Heading (B : in out Buffer; Level : Heading_Level) is
       F, L : Positive;
@@ -538,48 +975,44 @@ package body Scriptor.Buffers is
    end Set_Heading;
 
    procedure Toggle_List (B : in out Buffer; Kind : List_Kind) is
-      F, L  : Positive;
-      Want  : constant Mark_Found := (if Kind = Bullets then Bullet_Mark else Number_Mark);
+      F, L : Positive;
+      A    : constant Line_Array := Lines_Of (B, 1, Line_Count (B));
+      Want : constant Mark_Found := (if Kind = Bullets then Bullet_Mark else Number_Mark);
+      Were : Boolean := True;
+      Any  : Boolean := False;   --  a line with text: on none, a list is begun
    begin
       Touched (B, F, L);
-      declare
-         Lines : Line_Array := Lines_Of (B, F, L);
-         Were  : Boolean := True;
-         Count : Natural := 0;
-         Any   : Boolean := False;   --  a line with text: on none, a list is begun
-      begin
-         for N in Lines'Range loop
-            if not Blank (To_String (Lines (N))) then
-               Any := True;
-               if Kind_Of (To_String (Lines (N))) /= Want then
-                  Were := False;
-               end if;
-            end if;
-         end loop;
-         Were := Were and then Any;
-         for N in Lines'Range loop
+      for M in F .. L loop
+         if not Blank (To_String (A (M))) then
             declare
-               Old : constant String := To_String (Lines (N));
+               K      : Mark_Found;
+               From   : Positive;
+               Level  : Heading_Level;
+               Indent : Natural;
             begin
-               if not Blank (Old) or else F = L then
-                  Count := Count + 1;
-                  if Were then
-                     Lines (N) := To_Unbounded_String (Bare (Old));
-                  elsif Kind = Bullets then
-                     Lines (N) := To_Unbounded_String ("- " & Bare (Old));
-                  else
-                     declare
-                        Image : constant String := Natural'Image (Count);
-                     begin
-                        Lines (N) := To_Unbounded_String (Image (2 .. Image'Last) & ". " & Bare (Old));
-                     end;
-                  end if;
-               end if;
+               Marks_In (A, M, K, From, Level, Indent);
+               Any := True;
+               Were := Were and then K = Want;
             end;
-         end loop;
-         Put_Lines (B, Lines, Keep_Selection => F /= L);
-      end;
+         end if;
+      end loop;
+      if Were and then Any then
+         Remove_List (B);
+      else
+         Make_List (B, Kind);
+      end if;
    end Toggle_List;
+
+   function In_List (B : Buffer; Kind : List_Kind) return Boolean is
+      N      : constant Positive := Line_Of (B, B.Cursor);
+      K      : Mark_Found;
+      From   : Positive;
+      Level  : Heading_Level;
+      Indent : Natural;
+   begin
+      Marks_In (Lines_Of (B, 1, N), N, K, From, Level, Indent);
+      return K = (if Kind = Bullets then Bullet_Mark else Number_Mark);
+   end In_List;
 
    procedure Toggle_Quote (B : in out Buffer) is
       F, L : Positive;
@@ -885,16 +1318,22 @@ package body Scriptor.Buffers is
          end if;
       end;
       declare
-         L     : constant String := Current_Line (B);
-         Start : constant Natural := Start_Of_Line (B, B.Cursor);
-         Kind  : Mark_Found;
-         From  : Positive;
-         Level : Heading_Level;
+         L      : constant String := Current_Line (B);
+         Start  : constant Natural := Start_Of_Line (B, B.Cursor);
+         Kind   : Mark_Found;
+         From   : Positive;
+         Level  : Heading_Level;
+         Indent : Natural;
       begin
-         Leading (L, Kind, From, Level);
+         Marks_In (Lines_Of (B, 1, Line_Of (B, B.Cursor)), Line_Of (B, B.Cursor), Kind, From, Level, Indent);
+         From := L'First + From - 1;   --  Marks_In counts from 1, L from where it is in the text
          case Kind is
             when Bullet_Mark | Number_Mark | Quote_Mark =>
-               if Blank (L (From .. L'Last)) then
+               if Kind /= Quote_Mark and then Blank (L (From .. L'Last)) and then Indent > 0 then
+                  --  An empty item in a nested list: up a level, as in a
+                  --  word processor.
+                  Outdent_Item (B);
+               elsif Blank (L (From .. L'Last)) then
                   --  An empty item ends the list (an empty quoted line, the
                   --  quote), with a blank line after it: text right under
                   --  an item would go on in the item.
@@ -949,17 +1388,17 @@ package body Scriptor.Buffers is
    end Page_Enter;
 
    function At_Block_Start (B : Buffer) return Boolean is
-      L     : constant String := Current_Line (B);
-      Start : constant Natural := Start_Of_Line (B, B.Cursor);
-      Kind  : Mark_Found;
-      From  : Positive;
-      Level : Heading_Level;
+      Start  : constant Natural := Start_Of_Line (B, B.Cursor);
+      Kind   : Mark_Found;
+      From   : Positive;
+      Level  : Heading_Level;
+      Indent : Natural;
    begin
       if B.Cursor = Start then
          return True;
       end if;
-      Leading (L, Kind, From, Level);
-      return Kind /= No_Mark and then B.Cursor - Start = From - L'First;
+      Marks_In (Lines_Of (B, 1, Line_Of (B, B.Cursor)), Line_Of (B, B.Cursor), Kind, From, Level, Indent);
+      return Kind /= No_Mark and then B.Cursor - Start = From - 1;   --  From counts from 1
    end At_Block_Start;
 
    procedure Join_Back (B : in out Buffer) is
@@ -967,7 +1406,11 @@ package body Scriptor.Buffers is
       S     : constant String := To_String (B.Data);
       Q     : Natural := B.Cursor;
    begin
-      if B.Cursor > Start then
+      if B.Cursor > Start and then Can_Outdent (B) then
+         --  At a nested item's text: up a level, as in a word processor.
+         Outdent_Item (B);
+         return;
+      elsif B.Cursor > Start then
          --  Its marks go: a heading or an item becomes a paragraph, apart
          --  from the text above it (under an item, it would go on in it).
          declare

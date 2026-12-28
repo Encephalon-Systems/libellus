@@ -108,6 +108,62 @@ begin
    Undo (B);
    Check ("a format is one undo step", Text (B) = "### Title" & LF & "text");
 
+   Load (B, "- one" & LF & "2. two" & LF & "three");
+   Check ("a bullet is known", In_List (B, Bullets) and then not In_List (B, Numbers));
+   Down (B);
+   Check ("a number is known", In_List (B, Numbers) and then not In_List (B, Bullets));
+   Down (B);
+   Check ("a paragraph is no list", not In_List (B, Bullets) and then not In_List (B, Numbers));
+
+   --  Nested lists.
+   Load (B, "- fruit" & LF & "  - apple" & LF & "    - cox" & LF & "- veg");
+   Down (B);
+   Down (B);
+   Check ("an item four spaces in is an item", In_List (B, Bullets));
+   Load (B, "para" & LF & LF & "    - code");
+   Text_End (B);
+   Check ("four spaces in, outside a list, is code", not In_List (B, Bullets));
+   Load (B, "- a" & LF & "- b");
+   Check ("the first item cannot nest", not Can_Indent (B) and then not Can_Outdent (B));
+   Text_End (B);
+   Indent_Item (B);
+   Check ("tab nests an item", Text (B) = "- a" & LF & "  - b" and then Cursor (B) = Length (B));
+   Outdent_Item (B);
+   Check ("shift+tab takes it up", Text (B) = "- a" & LF & "- b" and then Cursor (B) = Length (B));
+   Load (B, "- a" & LF & "- b" & LF & "  - c");
+   Down (B);
+   Indent_Item (B);
+   Check ("what is under it goes too", Text (B) = "- a" & LF & "  - b" & LF & "    - c");
+   Load (B, "1. a" & LF & "2. b");
+   Text_End (B);
+   Indent_Item (B);
+   Check ("a nested numbered list begins at 1", Text (B) = "1. a" & LF & "   1. b");
+   Load (B, "- a" & LF & "  - b" & LF & "    - c");
+   Down (B);
+   Make_List (B, Numbers);
+   Check ("numbers on a nested item keep it nested", Text (B) = "- a" & LF & "  1. b" & LF & "     - c");
+   Load (B, "- a" & LF & "  - b" & LF & "    - c" & LF & "- d");
+   Down (B);
+   Remove_List (B);
+   Check ("no list: a paragraph, what was under it a list",
+          Text (B) = "- a" & LF & LF & "b" & LF & LF & "- c" & LF & "- d");
+   Load (B, "- a" & LF & "  - b");
+   Text_End (B);
+   Page_Enter (B);
+   Check ("enter in a nested list", Text (B) = "- a" & LF & "  - b" & LF & "  - ");
+   Page_Enter (B);
+   Check ("enter on an empty nested item: up a level", Text (B) = "- a" & LF & "  - b" & LF & "- ");
+   Load (B, "- a" & LF & "  - b" & LF & "    - c");
+   Text_End (B);
+   Page_Enter (B);
+   Check ("enter two levels in", Text (B) = "- a" & LF & "  - b" & LF & "    - c" & LF & "    - ");
+   Load (B, "- a" & LF & "  - b");
+   Text_End (B);
+   Left (B);
+   Check ("at a nested item's text", At_Block_Start (B));
+   Join_Back (B);
+   Check ("backspace there: up a level", Text (B) = "- a" & LF & "- b");
+
    Load (B, "one" & LF & "two" & LF & LF & "three");
    Select_All (B);
    Toggle_List (B, Bullets);

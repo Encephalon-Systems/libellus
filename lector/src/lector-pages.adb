@@ -494,12 +494,25 @@ package body Lector.Pages is
                   Indent : constant Positive := Measure (P, (Body_Size, Regular), "000.") + Gap / 2;
                   It     : Node_Id := N.First_Child;
                   Number : Natural := N.Start;
+                  --  How many lists this one is in: bullets are drawn as a
+                  --  browser draws them, a disc, in one list a circle, in
+                  --  two or more a square.
+                  Within : Natural := 0;
+                  Up     : Node_Id := N.Parent;
                begin
+                  for Steps in 1 .. 1_000 loop
+                     exit when Up = No_Node or else Up not in D.Nodes'Range;
+                     if D.Nodes (Up).Kind = List then
+                        Within := Within + 1;
+                     end if;
+                     Up := D.Nodes (Up).Parent;
+                  end loop;
                   while It /= No_Node loop
                      declare
                         Image  : constant String := Number'Image;
                         Marker : constant String :=
-                          (if N.Ordered then Image (Image'First + 1 .. Image'Last) & N.Bullet else "•");
+                          (if N.Ordered then Image (Image'First + 1 .. Image'Last) & N.Bullet
+                           elsif Within = 0 then "•" elsif Within = 1 then "◦" else "▪");
                         Top    : constant Natural := Y;
                         Wide   : constant Natural := Measure (P, (Body_Size, Regular), Marker);
                      begin
@@ -515,7 +528,7 @@ package body Lector.Pages is
                      Number := Number + 1;
                      It := D.Nodes (It).Next;
                   end loop;
-                  if N.Tight then
+                  if N.Tight and then Within = 0 then   --  a list in an item ends with the item
                      Y := Y + Gap * 2 / 3;
                   end if;
                end;

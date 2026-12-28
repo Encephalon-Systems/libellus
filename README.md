@@ -91,13 +91,23 @@ bin/lector FILE.md --shot OUT.ppm 900 1000 # drawn without a display, saved
 
 *Scriptor* ("writer") edits a Markdown document as a document: you type on
 the drawn page, as in a word processor, and the toolbar has a button for
-everything that changes the text: paragraph, headings 1 to 3, bold, italic,
-code, bullets, numbers, quote, code block, link, picture and a line. A
-button shows as pressed when the text at the cursor already has that form.
+everything that changes the text: bold, italic, code, lists, quote, code
+block, link, picture and a line. A button shows as pressed
+when the text at the cursor already has that form. As in a word
+processor, three drop-down menus keep the toolbar to one row: File (Open,
+Save, the files beside the page, Quit; Alt+F), the style menu, which
+names the paragraph's style at the cursor and changes it to Paragraph or
+Heading 1 to 6, and Lists (Bullets, Numbers, No list).
 Link and Picture ask for the address on the status bar. The Markdown itself
 is in a side pane, closed until the Markdown button opens it, and can be
 edited there too. The files are Lector's tree, and Scriptor, like Lector,
 never runs or fetches anything.
+
+Lists nest: Tab puts an item under the one before it and Shift+Tab takes
+it up a level (Lists: Indent more, Indent less), with the items under it;
+Enter on an empty nested item and Backspace at the start of one go up a
+level too. Bullets are drawn as a browser draws them: a disc, one list in
+a hollow circle, deeper a square.
 
 Undo and redo, cut, copy and paste, and the usual shortcuts (Ctrl+S, Z, Y,
 B, I, E for code, K for a link, O for the files). Saving writes a new file

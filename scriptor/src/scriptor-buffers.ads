@@ -55,6 +55,18 @@ package Scriptor.Buffers is
    type List_Kind is (Bullets, Numbers);
    --  The lines become the list's items, or stop being when they all were.
    procedure Toggle_List (B : in out Buffer; Kind : List_Kind);
+   function In_List (B : Buffer; Kind : List_Kind) return Boolean;   --  is the cursor's line an item?
+   --  The lines become items of Kind (an item of the other kind changes
+   --  kind, at the depth it is), or stop being items: Remove_List leaves
+   --  their text as a paragraph, the items under them a list of their own.
+   procedure Make_List (B : in out Buffer; Kind : List_Kind);
+   procedure Remove_List (B : in out Buffer);
+   --  The cursor's item one level deeper, under the item before it (Tab),
+   --  or one level up (Shift+Tab), with the items under it.
+   procedure Indent_Item (B : in out Buffer);
+   procedure Outdent_Item (B : in out Buffer);
+   function Can_Indent (B : Buffer) return Boolean;
+   function Can_Outdent (B : Buffer) return Boolean;
    procedure Toggle_Quote (B : in out Buffer);
    procedure Toggle_Code_Block (B : in out Buffer);
 
