@@ -87,6 +87,31 @@ bin/lector FILE.md                         # or a FOLDER; the current one when n
 bin/lector FILE.md --shot OUT.ppm 900 1000 # drawn without a display, saved
 ```
 
+## Scriptor, the editor
+
+*Scriptor* ("writer") edits a Markdown document as a document: you type on
+the drawn page, as in a word processor, and the toolbar has a button for
+everything that changes the text: paragraph, headings 1 to 3, bold, italic,
+code, bullets, numbers, quote, code block, link, picture and a line. A
+button shows as pressed when the text at the cursor already has that form.
+Link and Picture ask for the address on the status bar. The Markdown itself
+is in a side pane, closed until the Markdown button opens it, and can be
+edited there too. The files are Lector's tree, and Scriptor, like Lector,
+never runs or fetches anything.
+
+Undo and redo, cut, copy and paste, and the usual shortcuts (Ctrl+S, Z, Y,
+B, I, E for code, K for a link, O for the files). Saving writes a new file
+and renames it over the old, so a failed save leaves the old one whole.
+
+```sh
+gprbuild -P scriptor/scriptor.gpr
+gprbuild -P scriptor/tests/scriptor_tests.gpr && bin/test_buffers   # the editing, without a display
+bin/scriptor FILE.md                       # or a FOLDER
+```
+
+Each key reparses the whole document: about 20 ms for 30 KB, slow past a
+megabyte.
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE). The spec's examples in `tests/spec/` are

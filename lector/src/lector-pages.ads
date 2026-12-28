@@ -42,6 +42,33 @@ package Lector.Pages is
    --  says it; "" when there is none there.
    function Link_At (P : Page; X, Y : Integer) return String;
 
+   ------------------------------------------------------ the page and its text
+
+   --  Every character on the page that was written in the source knows
+   --  where: an editor puts its cursor on the page, and reads a click on
+   --  the page as a place in the text. Positions are an editor's: P lies
+   --  between bytes P and P + 1 of the source, 0 before the first.
+
+   --  Where the cursor at Position belongs on the page (from its top);
+   --  False when the page shows nothing near it.
+   procedure Caret (P : in out Page; Position : Natural; X, Y : out Integer; H : out Natural; Found : out Boolean);
+
+   --  The source bytes First .. Last of the character the page shows
+   --  nearest before Position (or after it): for Backspace and Delete, which
+   --  take what is seen and leave the marks around it.
+   procedure Char_Before (P : Page; Position : Natural; First, Last : out Natural; Found : out Boolean);
+   procedure Char_After (P : Page; Position : Natural; First, Last : out Natural; Found : out Boolean);
+
+   --  The position nearest X, Y on the page; False where nothing is.
+   procedure Position_At (P : in out Page; X, Y : Integer; Position : out Natural; Found : out Boolean);
+
+   --  As Draw, with the source's bytes First + 1 .. Last shown selected
+   --  and the cursor (when Cursor_Shown) at Position.
+   procedure Draw_Editing
+     (P : in out Page; C : in out Canvas; Area : Rect; Scroll : Natural;
+      Sel_First, Sel_Last : Natural; Position : Natural; Cursor_Shown : Boolean)
+   with Pre => Valid (Area);
+
 private
 
    type Size is (Body_Size, Title_1, Title_2, Title_3);
@@ -64,10 +91,14 @@ private
       Paint : Color := (0, 0, 0);
       Span  : Boolean := False;  --  a code span: on a ground of its own
       Link  : Natural := 0;      --  in Links, 0 for none
+      From  : Positive := 1;     --  a text's first in Sources: one for each byte of Words
    end record;
 
    package Item_Vectors is new Ada.Containers.Vectors (Positive, Mark);
    package Link_Vectors is new Ada.Containers.Vectors (Positive, Unbounded_String);
+   --  Where a byte on the page was in the source, from 1; 0 for one that
+   --  was not written there (a bullet, a word Lector adds).
+   package Source_Vectors is new Ada.Containers.Vectors (Positive, Natural);
 
    type Style_Access is access Style;
 
@@ -76,6 +107,8 @@ private
       Fonts      : Font_Table;
       Items      : Item_Vectors.Vector;
       Links      : Link_Vectors.Vector;
+      Sources    : Source_Vectors.Vector;
+      Source     : Unbounded_String;   --  what was laid out
       Laid_Width : Natural := 0;
       Height     : Natural := 0;
    end record;

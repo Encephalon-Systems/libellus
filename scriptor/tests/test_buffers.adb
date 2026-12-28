@@ -1,0 +1,289 @@
+--  The editing buffer alone: what each key does to the text.
+with Ada.Text_IO;     use Ada.Text_IO;
+with Ada.Command_Line;
+with Scriptor.Buffers; use Scriptor.Buffers;
+
+procedure Test_Buffers is
+   Failed : Natural := 0;
+   Passed : Natural := 0;
+   LF     : constant Character := Character'Val (10);
+
+   procedure Check (What : String; Ok : Boolean) is
+   begin
+      if Ok then
+         Passed := Passed + 1;
+      else
+         Failed := Failed + 1;
+         Put_Line ("FAIL " & What);
+      end if;
+   end Check;
+
+   B : Buffer;
+begin
+   Load (B, "");
+   Insert (B, "a");
+   Insert (B, "b");
+   Insert (B, "c");
+   Check ("typed", Text (B) = "abc" and then Cursor (B) = 3 and then Modified (B));
+   Undo (B);
+   Check ("typing is one undo step", Text (B) = "" and then not Modified (B));
+   Redo (B);
+   Check ("redo", Text (B) = "abc" and then Cursor (B) = 3 and then Modified (B));
+   Mark_Saved (B);
+   Check ("saved", not Modified (B));
+   Backspace (B);
+   Check ("backspace", Text (B) = "ab" and then Modified (B));
+   Undo (B);
+   Check ("undo to the saved text is not modified", Text (B) = "abc" and then not Modified (B));
+
+   --  UTF-8: whole characters.
+   Load (B, "é€x");   --  2 + 3 + 1 bytes
+   Right (B);
+   Check ("right over a 2-byte character", Cursor (B) = 2);
+   Right (B);
+   Check ("right over a 3-byte character", Cursor (B) = 5);
+   Backspace (B);
+   Check ("backspace a 3-byte character", Text (B) = "éx" and then Cursor (B) = 2);
+   Left (B);
+   Check ("left over a 2-byte character", Cursor (B) = 0);
+   Place (B, 1);
+   Check ("a click inside a character lands at its start", Cursor (B) = 0);
+   Delete (B);
+   Check ("delete a 2-byte character", Text (B) = "x");
+
+   --  Lines and the column kept.
+   Load (B, "one" & LF & "a" & LF & "three");
+   Line_End (B);
+   Check ("line end", Cursor (B) = 3);
+   Down (B);
+   Check ("down to a shorter line", Cursor (B) = 5 and then Line_Of (B, Cursor (B)) = 2);
+   Down (B);
+   Check ("down keeps the column", Cursor (B) = 9 and then Column_Of (B, Cursor (B)) = 3);
+   Up (B, 5);
+   Check ("up past the top", Cursor (B) = 0);
+   Check ("lines", Line_Count (B) = 3 and then Line_First (B, 3) = 6 and then Line_Last (B, 3) = 11);
+   Load (B, "ab" & Character'Val (13) & LF & "c");
+   Line_End (B);
+   Check ("a line ending CR LF ends before the CR", Cursor (B) = 2);
+
+   --  Selection.
+   Load (B, "hello world");
+   Right (B, Extend => True);
+   Right (B, Extend => True);
+   Check ("selected", Selected (B) = "he");
+   Insert (B, "J");
+   Check ("typing replaces the selection", Text (B) = "Jllo world");
+   Select_All (B);
+   Check ("select all", Selected (B) = "Jllo world");
+   Cut (B);
+   Check ("cut", Text (B) = "" and then not Has_Selection (B));
+   Undo (B);
+   Check ("undo the cut", Text (B) = "Jllo world");
+   Load (B, "abc");
+   Text_End (B);
+   Left (B, Extend => True);
+   Left (B);
+   Check ("left ends a selection at its start", Cursor (B) = 2 and then not Has_Selection (B));
+
+   --  Undo after a move is a step of its own.
+   Load (B, "");
+   Insert (B, "ab");
+   Left (B);
+   Insert (B, "c");
+   Check ("typed", Text (B) = "acb");
+   Undo (B);
+   Check ("undo after a move", Text (B) = "ab");
+   Insert (B, "x");
+   Redo (B);
+   Check ("a change forgets redo", Text (B) = "axb");
+
+   --  The toolbar's formats.
+   Load (B, "Title" & LF & "text");
+   Set_Heading (B, 1);
+   Check ("heading 1", Text (B) = "# Title" & LF & "text" and then Heading_Of (B) = 1);
+   Set_Heading (B, 3);
+   Check ("heading 1 to 3", Text (B) = "### Title" & LF & "text");
+   Set_Heading (B, 0);
+   Check ("back to a paragraph", Text (B) = "Title" & LF & "text");
+   Undo (B);
+   Check ("a format is one undo step", Text (B) = "### Title" & LF & "text");
+
+   Load (B, "one" & LF & "two" & LF & LF & "three");
+   Select_All (B);
+   Toggle_List (B, Bullets);
+   Check ("bullets, the blank line left", Text (B) = "- one" & LF & "- two" & LF & LF & "- three");
+   Toggle_List (B, Numbers);
+   Check ("bullets to numbers", Text (B) = "1. one" & LF & "2. two" & LF & LF & "3. three");
+   Toggle_List (B, Numbers);
+   Check ("numbers off", Text (B) = "one" & LF & "two" & LF & LF & "three");
+   Load (B, "# Head");
+   Toggle_List (B, Bullets);
+   Check ("a heading to an item", Text (B) = "- Head");
+
+   Load (B, "a" & LF & "b" & LF & "c");
+   Down (B);
+   Down (B, Extend => True);
+   Check ("selection to a line's start", Selected (B) = "b" & LF);
+   Toggle_Quote (B);
+   Check ("only the touched line is quoted", Text (B) = "a" & LF & "> b" & LF & "c");
+   Toggle_Quote (B);
+   Check ("quote off", Text (B) = "a" & LF & "b" & LF & "c");
+
+   Load (B, "say hello there");
+   Place (B, 6);
+   Toggle_Inline (B, Strong);
+   Check ("bold: the word at the cursor, the cursor where it was in it",
+          Text (B) = "say **hello** there" and then Cursor (B) = 8 and then not Has_Selection (B));
+   Check ("bold is known", Inline_Mark (B, Strong) and then not Inline_Mark (B, Emphasis));
+   Toggle_Inline (B, Emphasis);
+   Check ("bold and italic", Text (B) = "say ***hello*** there");
+   Check ("both known", Inline_Mark (B, Strong) and then Inline_Mark (B, Emphasis));
+   Toggle_Inline (B, Strong);
+   Check ("bold off, italic kept", Text (B) = "say *hello* there");
+   Toggle_Inline (B, Emphasis);
+   Check ("italic off", Text (B) = "say hello there");
+   Load (B, "a b c");
+   Select_All (B);
+   Toggle_Inline (B, Code);
+   Check ("code over a selection", Text (B) = "`a b c`" and then Selected (B) = "a b c");
+   Load (B, "x ");
+   Text_End (B);
+   Toggle_Inline (B, Strong);
+   Insert (B, "y");
+   Check ("bold with nothing selected: type inside", Text (B) = "x **y**");
+   Load (B, "go  ");
+   Select_All (B);
+   Toggle_Inline (B, Emphasis);
+   Check ("spaces at the ends stay outside", Text (B) = "*go*  ");
+
+   Load (B, "");
+   Insert_Link (B, "https://example.org");
+   Check ("a link: the address its text", Text (B) = "[https://example.org](https://example.org)"
+          and then Cursor (B) = Length (B));
+   Load (B, "home page");
+   Select_All (B);
+   Insert_Link (B, "my notes.md");
+   Check ("a link: the selection its text, an address with a space", Text (B) = "[home page](<my notes.md>)");
+   Load (B, "");
+   Insert_Picture (B, "pictures/cat.png");
+   Check ("a picture: the file's name describes it", Text (B) = "![cat](pictures/cat.png)");
+   Load (B, "see [1]");
+   Select_All (B);
+   Insert_Link (B, "x");
+   Check ("brackets in a link's text", Text (B) = "[see \[1\]](x)");
+   Load (B, "say *hi*");
+   Text_End (B);
+   Left (B);
+   Page_Enter (B);
+   Check ("enter after a formatted word: after its marks", Text (B) = "say *hi*" & LF & LF);
+
+   Load (B, "x = 1");
+   Toggle_Code_Block (B);
+   Check ("a code block", Text (B) = "```" & LF & "x = 1" & LF & "```");
+   Select_All (B);
+   Toggle_Code_Block (B);
+   Check ("code block off", Text (B) = "x = 1");
+
+   Load (B, "para");
+   Text_End (B);
+   Insert_Rule (B);
+   Check ("a rule after a paragraph, a blank line between",
+          Text (B) = "para" & LF & LF & "---" & LF and then Cursor (B) = Length (B));
+   Load (B, "");
+   Insert_Rule (B);
+   Check ("a rule alone", Text (B) = "---" & LF);
+
+   --  On the page.
+   Load (B, "First");
+   Text_End (B);
+   Page_Enter (B);
+   Insert (B, "Second");
+   Check ("enter: a new paragraph", Text (B) = "First" & LF & LF & "Second");
+   Load (B, "- one");
+   Text_End (B);
+   Page_Enter (B);
+   Insert (B, "two");
+   Check ("enter: a new item", Text (B) = "- one" & LF & "- two");
+   Page_Enter (B);
+   Page_Enter (B);
+   Check ("enter on an empty item ends the list", Text (B) = "- one" & LF & "- two" & LF & LF
+          and then Cursor (B) = Length (B));
+   Load (B, "9. nine");
+   Text_End (B);
+   Page_Enter (B);
+   Check ("enter: the next number", Text (B) = "9. nine" & LF & "10. ");
+   Load (B, "```" & LF & "x");
+   Text_End (B);
+   Page_Enter (B);
+   Check ("enter in code: a line of code", Text (B) = "```" & LF & "x" & LF);
+   Load (B, "# Title");
+   Line_End (B);
+   Line_Start (B);
+   Right (B);
+   Right (B);
+   Check ("after a heading's marks is a block's start", At_Block_Start (B));
+   Join_Back (B);
+   Check ("backspace there: a paragraph", Text (B) = "Title");
+   Load (B, "One." & LF & LF & "- Two");
+   Down (B);
+   Down (B);
+   Line_Start (B);
+   Check ("at a line's start", At_Block_Start (B));
+   Join_Back (B);
+   Check ("joined up", Text (B) = "One.- Two");
+   Load (B, "One." & LF & LF & "## Two");
+   Line_End (B);
+   Check ("at a line's end", At_Line_End (B));
+   Join_Forward (B);
+   Check ("delete brings the next text up, without its marks", Text (B) = "One.Two");
+
+   Load (B, "a" & LF & LF);
+   Text_End (B);
+   Toggle_List (B, Bullets);
+   Check ("bullets on an empty line begin a list", Text (B) = "a" & LF & LF & "- ");
+   Toggle_Quote (B);
+   Check ("a quote on an empty item", Text (B) = "a" & LF & LF & "> - ");
+
+   Load (B, "- a" & LF & "- b");
+   Down (B);
+   Line_Start (B);
+   Right (B);
+   Right (B);
+   Join_Back (B);
+   Check ("an item's bullet taken away: a paragraph of its own",
+          Text (B) = "- a" & LF & LF & "b" and then Cursor (B) = 5);
+
+   Load (B, "plain words");
+   Text_End (B);
+   Toggle_Inline (B, Emphasis);
+   Check ("italic on the word at the cursor: the cursor stays", Text (B) = "plain *words*"
+          and then not Has_Selection (B) and then Cursor (B) = 12);
+   Toggle_Inline (B, Emphasis);
+   Check ("and off again", Text (B) = "plain words" and then Cursor (B) = 11);
+   Load (B, "```" & LF & "x" & LF & LF & "```");
+   Down (B);
+   Down (B);
+   Page_Enter (B);
+   Insert (B, "after");
+   Check ("enter on an empty line at the code's end leaves it",
+          Text (B) = "```" & LF & "x" & LF & "```" & LF & LF & "after");
+   Load (B, "```" & LF & "x" & LF & "```");
+   Leave_Last_Block (B);
+   Insert (B, "after");
+   Check ("down past a code block at the end", Text (B) = "```" & LF & "x" & LF & "```" & LF & LF & "after");
+   Load (B, "> a" & LF & ">" & LF & "> ");
+   Text_End (B);
+   Page_Enter (B);
+   Check ("ending a quote takes its empty line too", Text (B) = "> a" & LF & LF);
+
+   Load (B, "a" & LF & LF & "Read ");
+   Right (B);
+   Text_End (B, Extend => True);
+   Insert_Link (B, "x");
+   Check ("line ends at a selection's start stay outside", Text (B) = "a" & LF & LF & "[Read](x) ");
+
+   Put_Line ("buffer checks passed:" & Passed'Image & " of" & Natural'Image (Passed + Failed));
+   if Failed > 0 then
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   end if;
+end Test_Buffers;

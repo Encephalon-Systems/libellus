@@ -1,0 +1,1036 @@
+package body Scriptor.Buffers is
+
+   --  The most kept undo steps: beyond them the oldest is forgotten.
+   Most_Undo : constant := 1000;
+
+   LF : constant Character := Character'Val (10);
+
+   function Is_Continuation (C : Character) return Boolean
+   is (Character'Pos (C) in 16#80# .. 16#BF#);
+
+   function Text (B : Buffer) return String is (To_String (B.Data));
+   function Length (B : Buffer) return Natural is (Ada.Strings.Unbounded.Length (B.Data));
+   function Cursor (B : Buffer) return Natural is (B.Cursor);
+   function Anchor (B : Buffer) return Natural is (B.Anchor);
+   function Has_Selection (B : Buffer) return Boolean is (B.Cursor /= B.Anchor);
+   function Selection_First (B : Buffer) return Natural is (Natural'Min (B.Cursor, B.Anchor));
+   function Selection_Last (B : Buffer) return Natural is (Natural'Max (B.Cursor, B.Anchor));
+   function Selected (B : Buffer) return String
+   is (Slice (B.Data, Selection_First (B) + 1, Selection_Last (B)));
+   function Modified (B : Buffer) return Boolean is (B.Edits /= B.Saved_At);
+   function Version (B : Buffer) return Natural is (B.Changes);
+
+   procedure Load (B : in out Buffer; Text : String) is
+   begin
+      B.Data := To_Unbounded_String (Text);
+      B.Cursor := 0;
+      B.Anchor := 0;
+      B.Has_Goal := False;
+      B.Back.Clear;
+      B.Forth.Clear;
+      B.Last_Change := None;
+      B.Next_Edit := B.Next_Edit + 1;
+      B.Edits := B.Next_Edit;
+      B.Saved_At := B.Edits;
+      B.Changes := B.Changes + 1;
+   end Load;
+
+   procedure Mark_Saved (B : in out Buffer) is
+   begin
+      B.Saved_At := B.Edits;
+      B.Last_Change := None;   --  what is typed next is undone apart
+   end Mark_Saved;
+
+   ------------------------------------------------------------ positions
+
+   --  The start of the character before P, and the end of the one after.
+   function Before (B : Buffer; P : Natural) return Natural is
+      Q : Natural := P;
+   begin
+      if Q = 0 then
+         return 0;
+      end if;
+      Q := Q - 1;
+      while Q > 0 and then Is_Continuation (Element (B.Data, Q + 1)) loop
+         Q := Q - 1;
+      end loop;
+      return Q;
+   end Before;
+
+   function After (B : Buffer; P : Natural) return Natural is
+      Q : Natural := P;
+   begin
+      if Q >= Length (B) then
+         return Length (B);
+      end if;
+      Q := Q + 1;
+      while Q < Length (B) and then Is_Continuation (Element (B.Data, Q + 1)) loop
+         Q := Q + 1;
+      end loop;
+      return Q;
+   end After;
+
+   function Start_Of_Line (B : Buffer; P : Natural) return Natural is
+      Q : Natural := P;
+   begin
+      while Q > 0 and then Element (B.Data, Q) /= LF loop
+         Q := Q - 1;
+      end loop;
+      return Q;
+   end Start_Of_Line;
+
+   function End_Of_Line (B : Buffer; P : Natural) return Natural is
+      Q : Natural := P;
+   begin
+      while Q < Length (B) and then Element (B.Data, Q + 1) /= LF loop
+         Q := Q + 1;
+      end loop;
+      --  A line ending in CR LF ends before the CR.
+      if Q > Start_Of_Line (B, P) and then Element (B.Data, Q) = Character'Val (13) then
+         Q := Q - 1;
+      end if;
+      return Q;
+   end End_Of_Line;
+
+   function Column_Of (B : Buffer; Position : Natural) return Natural is
+      P     : constant Natural := Natural'Min (Position, Length (B));
+      Count : Natural := 0;
+   begin
+      for Q in Start_Of_Line (B, P) + 1 .. P loop
+         if not Is_Continuation (Element (B.Data, Q)) then
+            Count := Count + 1;
+         end if;
+      end loop;
+      return Count;
+   end Column_Of;
+
+   --  The position Column characters into the line starting at First,
+   --  or the line's end.
+   function At_Column (B : Buffer; First, Column : Natural) return Natural is
+      Last : constant Natural := End_Of_Line (B, First);
+      P    : Natural := First;
+   begin
+      for K in 1 .. Column loop
+         exit when P >= Last;
+         P := After (B, P);
+      end loop;
+      return Natural'Min (P, Last);
+   end At_Column;
+
+   function Line_Count (B : Buffer) return Positive is
+      N : Positive := 1;
+   begin
+      for Q in 1 .. Length (B) loop
+         if Element (B.Data, Q) = LF then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Line_Count;
+
+   function Line_Of (B : Buffer; Position : Natural) return Positive is
+      N : Positive := 1;
+   begin
+      for Q in 1 .. Natural'Min (Position, Length (B)) loop
+         if Element (B.Data, Q) = LF then
+            N := N + 1;
+         end if;
+      end loop;
+      return N;
+   end Line_Of;
+
+   function Line_First (B : Buffer; N : Positive) return Natural is
+      Seen : Positive := 1;
+   begin
+      if N = 1 then
+         return 0;
+      end if;
+      for Q in 1 .. Length (B) loop
+         if Element (B.Data, Q) = LF then
+            Seen := Seen + 1;
+            if Seen = N then
+               return Q;
+            end if;
+         end if;
+      end loop;
+      return Length (B);
+   end Line_First;
+
+   function Line_Last (B : Buffer; N : Positive) return Natural
+   is (End_Of_Line (B, Line_First (B, N)));
+
+   ---------------------------------------------------------------- moving
+
+   procedure Go (B : in out Buffer; P : Natural; Extend : Boolean; Keep_Goal : Boolean := False) is
+   begin
+      B.Cursor := Natural'Min (P, Length (B));
+      if not Extend then
+         B.Anchor := B.Cursor;
+      end if;
+      if not Keep_Goal then
+         B.Has_Goal := False;
+      end if;
+      B.Last_Change := None;
+   end Go;
+
+   procedure Left (B : in out Buffer; Extend : Boolean := False) is
+   begin
+      if Has_Selection (B) and then not Extend then
+         Go (B, Selection_First (B), False);
+      else
+         Go (B, Before (B, B.Cursor), Extend);
+      end if;
+   end Left;
+
+   procedure Right (B : in out Buffer; Extend : Boolean := False) is
+   begin
+      if Has_Selection (B) and then not Extend then
+         Go (B, Selection_Last (B), False);
+      else
+         Go (B, After (B, B.Cursor), Extend);
+      end if;
+   end Right;
+
+   procedure Vertical (B : in out Buffer; By : Integer; Extend : Boolean) is
+      Line   : constant Positive := Line_Of (B, B.Cursor);
+      Target : constant Integer := Line + By;
+   begin
+      if not B.Has_Goal then
+         B.Goal := Column_Of (B, B.Cursor);
+      end if;
+      if Target < 1 then
+         Go (B, 0, Extend);
+      elsif Target > Line_Count (B) then
+         Go (B, Length (B), Extend);
+      else
+         Go (B, At_Column (B, Line_First (B, Target), B.Goal), Extend, Keep_Goal => True);
+         B.Has_Goal := True;
+      end if;
+   end Vertical;
+
+   procedure Up (B : in out Buffer; Lines : Positive := 1; Extend : Boolean := False) is
+   begin
+      Vertical (B, -Lines, Extend);
+   end Up;
+
+   procedure Down (B : in out Buffer; Lines : Positive := 1; Extend : Boolean := False) is
+   begin
+      Vertical (B, Lines, Extend);
+   end Down;
+
+   procedure Line_Start (B : in out Buffer; Extend : Boolean := False) is
+   begin
+      Go (B, Start_Of_Line (B, B.Cursor), Extend);
+   end Line_Start;
+
+   procedure Line_End (B : in out Buffer; Extend : Boolean := False) is
+   begin
+      Go (B, End_Of_Line (B, B.Cursor), Extend);
+   end Line_End;
+
+   procedure Text_Start (B : in out Buffer; Extend : Boolean := False) is
+   begin
+      Go (B, 0, Extend);
+   end Text_Start;
+
+   procedure Text_End (B : in out Buffer; Extend : Boolean := False) is
+   begin
+      Go (B, Length (B), Extend);
+   end Text_End;
+
+   procedure Select_All (B : in out Buffer) is
+   begin
+      Go (B, 0, False);
+      Go (B, Length (B), True);
+   end Select_All;
+
+   procedure Place (B : in out Buffer; Position : Natural; Extend : Boolean := False) is
+      P : Natural := Natural'Min (Position, Length (B));
+   begin
+      while P > 0 and then P < Length (B) and then Is_Continuation (Element (B.Data, P + 1)) loop
+         P := P - 1;
+      end loop;
+      Go (B, P, Extend);
+   end Place;
+
+   --------------------------------------------------------------- editing
+
+   procedure Remember (B : in out Buffer; Kind : Kind_Of_Change) is
+   begin
+      --  Typing run on from typing is one step to undo, until a new line.
+      if not (Kind = Typing and then B.Last_Change = Typing) then
+         if Natural (B.Back.Length) >= Most_Undo then
+            B.Back.Delete_First;
+         end if;
+         B.Back.Append (Snapshot'(B.Data, B.Cursor, B.Anchor, B.Edits));
+      end if;
+      B.Forth.Clear;
+      B.Last_Change := Kind;
+      B.Next_Edit := B.Next_Edit + 1;
+      B.Edits := B.Next_Edit;
+      B.Changes := B.Changes + 1;
+      B.Has_Goal := False;
+   end Remember;
+
+   --  Replace bytes First + 1 .. Last with S; the cursor after S.
+   procedure Replace (B : in out Buffer; First, Last : Natural; S : String; Kind : Kind_Of_Change) is
+   begin
+      Remember (B, Kind);
+      Ada.Strings.Unbounded.Replace_Slice (B.Data, First + 1, Last, S);
+      B.Cursor := First + S'Length;
+      B.Anchor := B.Cursor;
+   end Replace;
+
+   procedure Insert (B : in out Buffer; S : String) is
+      New_Line : constant Boolean := (for some C of S => C = LF);
+   begin
+      if S'Length = 0 and then not Has_Selection (B) then
+         return;
+      end if;
+      Replace (B, Selection_First (B), Selection_Last (B), S,
+               (if New_Line or else Has_Selection (B) or else S'Length > 4 then Other else Typing));
+   end Insert;
+
+   procedure Backspace (B : in out Buffer) is
+   begin
+      if Has_Selection (B) then
+         Replace (B, Selection_First (B), Selection_Last (B), "", Other);
+      elsif B.Cursor > 0 then
+         Replace (B, Before (B, B.Cursor), B.Cursor, "", Other);
+      end if;
+   end Backspace;
+
+   procedure Delete (B : in out Buffer) is
+   begin
+      if Has_Selection (B) then
+         Replace (B, Selection_First (B), Selection_Last (B), "", Other);
+      elsif B.Cursor < Length (B) then
+         Replace (B, B.Cursor, After (B, B.Cursor), "", Other);
+      end if;
+   end Delete;
+
+   procedure Cut (B : in out Buffer) is
+   begin
+      if Has_Selection (B) then
+         Replace (B, Selection_First (B), Selection_Last (B), "", Other);
+      end if;
+   end Cut;
+
+   --  Back to the last state kept in Back (undoing) or Forth (redoing),
+   --  keeping this one in the other.
+   procedure Restore (B : in out Buffer; Undoing : Boolean) is
+      Here : constant Snapshot := (B.Data, B.Cursor, B.Anchor, B.Edits);
+      S    : Snapshot;
+   begin
+      if Undoing then
+         S := B.Back.Last_Element;
+         B.Back.Delete_Last;
+         B.Forth.Append (Here);
+      else
+         S := B.Forth.Last_Element;
+         B.Forth.Delete_Last;
+         B.Back.Append (Here);
+      end if;
+      B.Data := S.Text;
+      B.Cursor := Natural'Min (S.Cursor, Length (B));
+      B.Anchor := Natural'Min (S.Anchor, Length (B));
+      B.Edits := S.Version_Of;
+      B.Changes := B.Changes + 1;
+      B.Last_Change := None;
+      B.Has_Goal := False;
+   end Restore;
+
+   function Can_Undo (B : Buffer) return Boolean is (not B.Back.Is_Empty);
+   function Can_Redo (B : Buffer) return Boolean is (not B.Forth.Is_Empty);
+
+   procedure Undo (B : in out Buffer) is
+   begin
+      if not B.Back.Is_Empty then
+         Restore (B, Undoing => True);
+      end if;
+   end Undo;
+
+   procedure Redo (B : in out Buffer) is
+   begin
+      if not B.Forth.Is_Empty then
+         Restore (B, Undoing => False);
+      end if;
+   end Redo;
+
+   ------------------------------------------------------------ formatting
+
+   function Is_Space (C : Character) return Boolean is (C = ' ' or else C = ASCII.HT);
+   function Is_Word (C : Character) return Boolean
+   is (C in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | ''' or else Character'Pos (C) >= 16#80#);
+
+   --  Replace bytes First + 1 .. Last with S, then select S's bytes
+   --  From .. To (counted from 1 in S; To < From for a bare cursor at From).
+   procedure Replace_Selecting (B : in out Buffer; First, Last : Natural; S : String; From, To : Natural) is
+   begin
+      Replace (B, First, Last, S, Other);
+      B.Anchor := First + From - 1;
+      B.Cursor := Natural'Max (B.Anchor, First + To);
+   end Replace_Selecting;
+
+   --  The lines the selection touches: a selection ending at a line's
+   --  start leaves that line out.
+   procedure Touched (B : Buffer; First_Line, Last_Line : out Positive) is
+   begin
+      First_Line := Line_Of (B, Selection_First (B));
+      Last_Line := Line_Of (B, Selection_Last (B));
+      if Last_Line > First_Line and then Selection_Last (B) = Line_First (B, Last_Line) then
+         Last_Line := Last_Line - 1;
+      end if;
+   end Touched;
+
+   type Line_Array is array (Positive range <>) of Unbounded_String;
+
+   function Lines_Of (B : Buffer; First_Line, Last_Line : Positive) return Line_Array is
+      R : Line_Array (First_Line .. Last_Line);
+   begin
+      for N in R'Range loop
+         --  A CR before the LF stays with its line.
+         R (N) := To_Unbounded_String
+           (Slice (B.Data, Line_First (B, N) + 1,
+                   (if N < Line_Count (B) then Line_First (B, N + 1) - 1 else Length (B))));
+      end loop;
+      return R;
+   end Lines_Of;
+
+   --  Lines in place of the text's lines From .. To.
+   procedure Put_Range (B : in out Buffer; From, To : Positive; Lines : Line_Array; Keep_Selection : Boolean) is
+      Joined : Unbounded_String;
+      First  : constant Natural := Line_First (B, From);
+      Last   : constant Natural :=
+        (if To < Line_Count (B) then Line_First (B, To + 1) - 1 else Length (B));
+   begin
+      for N in Lines'Range loop
+         Append (Joined, Lines (N));
+         if N < Lines'Last then
+            Append (Joined, LF);
+         end if;
+      end loop;
+      declare
+         S   : constant String := To_String (Joined);
+         CR  : constant Natural := (if S'Length > 0 and then S (S'Last) = ASCII.CR then 1 else 0);
+      begin
+         if S = Slice (B.Data, First + 1, Last) then
+            return;
+         end if;
+         if Keep_Selection then
+            Replace_Selecting (B, First, Last, S, 1, S'Length - CR);
+         else
+            Replace_Selecting (B, First, Last, S, S'Length - CR + 1, 0);
+         end if;
+      end;
+   end Put_Range;
+
+   procedure Put_Lines (B : in out Buffer; Lines : Line_Array; Keep_Selection : Boolean) is
+   begin
+      Put_Range (B, Lines'First, Lines'Last, Lines, Keep_Selection);
+   end Put_Lines;
+
+   function Blank (L : String) return Boolean is (for all C of L => Is_Space (C) or else C = ASCII.CR);
+
+   --  The marks at a line's start: up to three spaces, then a heading's
+   --  #s, a list item's marker or a quote's >, and the space after.
+   type Mark_Found is (No_Mark, Heading_Mark, Bullet_Mark, Number_Mark, Quote_Mark);
+
+   procedure Leading (L : String; Kind : out Mark_Found; Text_From : out Positive; Level : out Heading_Level) is
+      I : Positive := L'First;
+   begin
+      Kind := No_Mark;
+      Text_From := L'First;
+      Level := 0;
+      while I <= L'Last and then I - L'First < 3 and then L (I) = ' ' loop
+         I := I + 1;
+      end loop;
+      if I > L'Last then
+         return;
+      end if;
+      declare
+         J : Positive := I;
+      begin
+         if L (I) = '#' then
+            while J <= L'Last and then L (J) = '#' and then J - I < 7 loop
+               J := J + 1;
+            end loop;
+            if J - I <= 6 and then (J > L'Last or else Is_Space (L (J)) or else L (J) = ASCII.CR) then
+               Kind := Heading_Mark;
+               Level := Heading_Level (J - I);
+            end if;
+         elsif L (I) in '-' | '*' | '+' then
+            J := I + 1;
+            if J > L'Last or else Is_Space (L (J)) then
+               Kind := Bullet_Mark;
+            end if;
+         elsif L (I) in '0' .. '9' then
+            while J <= L'Last and then L (J) in '0' .. '9' and then J - I < 9 loop
+               J := J + 1;
+            end loop;
+            if J <= L'Last and then L (J) in '.' | ')' and then (J = L'Last or else Is_Space (L (J + 1))) then
+               Kind := Number_Mark;
+               J := J + 1;
+            end if;
+         elsif L (I) = '>' then
+            Kind := Quote_Mark;
+            J := I + 1;
+         end if;
+         if Kind /= No_Mark then
+            if J <= L'Last and then Is_Space (L (J)) then
+               J := J + 1;
+            end if;
+            Text_From := J;
+         end if;
+      end;
+   end Leading;
+
+   --  The line without a heading's or a list item's marks.
+   function Bare (L : String) return String is
+      Kind  : Mark_Found;
+      From  : Positive;
+      Level : Heading_Level;
+   begin
+      Leading (L, Kind, From, Level);
+      return (if Kind in Heading_Mark | Bullet_Mark | Number_Mark then L (From .. L'Last) else L);
+   end Bare;
+
+   function Kind_Of (L : String) return Mark_Found is
+      Kind  : Mark_Found;
+      From  : Positive;
+      Level : Heading_Level;
+   begin
+      Leading (L, Kind, From, Level);
+      return Kind;
+   end Kind_Of;
+
+   function Heading_Of (B : Buffer) return Heading_Level is
+      N     : constant Positive := Line_Of (B, B.Cursor);
+      L     : constant String := To_String (Lines_Of (B, N, N) (N));
+      Kind  : Mark_Found;
+      From  : Positive;
+      Level : Heading_Level;
+   begin
+      Leading (L, Kind, From, Level);
+      return (if Kind = Heading_Mark then Level else 0);
+   end Heading_Of;
+
+   procedure Set_Heading (B : in out Buffer; Level : Heading_Level) is
+      F, L : Positive;
+   begin
+      Touched (B, F, L);
+      declare
+         Lines : Line_Array := Lines_Of (B, F, L);
+         Marks : constant String (1 .. Natural (Level)) := [others => '#'];
+      begin
+         for N in Lines'Range loop
+            declare
+               Old : constant String := To_String (Lines (N));
+            begin
+               if not Blank (Old) or else F = L then
+                  Lines (N) := To_Unbounded_String
+                    ((if Level > 0 then Marks & " " else "") & Bare (Old));
+               end if;
+            end;
+         end loop;
+         Put_Lines (B, Lines, Keep_Selection => F /= L);
+      end;
+   end Set_Heading;
+
+   procedure Toggle_List (B : in out Buffer; Kind : List_Kind) is
+      F, L  : Positive;
+      Want  : constant Mark_Found := (if Kind = Bullets then Bullet_Mark else Number_Mark);
+   begin
+      Touched (B, F, L);
+      declare
+         Lines : Line_Array := Lines_Of (B, F, L);
+         Were  : Boolean := True;
+         Count : Natural := 0;
+         Any   : Boolean := False;   --  a line with text: on none, a list is begun
+      begin
+         for N in Lines'Range loop
+            if not Blank (To_String (Lines (N))) then
+               Any := True;
+               if Kind_Of (To_String (Lines (N))) /= Want then
+                  Were := False;
+               end if;
+            end if;
+         end loop;
+         Were := Were and then Any;
+         for N in Lines'Range loop
+            declare
+               Old : constant String := To_String (Lines (N));
+            begin
+               if not Blank (Old) or else F = L then
+                  Count := Count + 1;
+                  if Were then
+                     Lines (N) := To_Unbounded_String (Bare (Old));
+                  elsif Kind = Bullets then
+                     Lines (N) := To_Unbounded_String ("- " & Bare (Old));
+                  else
+                     declare
+                        Image : constant String := Natural'Image (Count);
+                     begin
+                        Lines (N) := To_Unbounded_String (Image (2 .. Image'Last) & ". " & Bare (Old));
+                     end;
+                  end if;
+               end if;
+            end;
+         end loop;
+         Put_Lines (B, Lines, Keep_Selection => F /= L);
+      end;
+   end Toggle_List;
+
+   procedure Toggle_Quote (B : in out Buffer) is
+      F, L : Positive;
+   begin
+      Touched (B, F, L);
+      declare
+         Lines : Line_Array := Lines_Of (B, F, L);
+         Were  : Boolean := True;
+         Any   : Boolean := False;
+      begin
+         for N in Lines'Range loop
+            if not Blank (To_String (Lines (N))) then
+               Any := True;
+               if Kind_Of (To_String (Lines (N))) /= Quote_Mark then
+                  Were := False;
+               end if;
+            end if;
+         end loop;
+         Were := Were and then Any;
+         for N in Lines'Range loop
+            declare
+               Old   : constant String := To_String (Lines (N));
+               Kind  : Mark_Found;
+               From  : Positive;
+               Level : Heading_Level;
+            begin
+               Leading (Old, Kind, From, Level);
+               if Were and then Kind = Quote_Mark then
+                  Lines (N) := To_Unbounded_String (Old (From .. Old'Last));
+               elsif not Were then
+                  Lines (N) := To_Unbounded_String ((if Blank (Old) then ">" else "> ") & Old);
+               end if;
+            end;
+         end loop;
+         Put_Lines (B, Lines, Keep_Selection => F /= L);
+      end;
+   end Toggle_Quote;
+
+   function Is_Fence (L : String) return Boolean is
+      I : Positive := L'First;
+   begin
+      while I <= L'Last and then L (I) = ' ' loop
+         I := I + 1;
+      end loop;
+      return I + 2 <= L'Last and then L (I .. I + 2) = "```";
+   end Is_Fence;
+
+   procedure Toggle_Code_Block (B : in out Buffer) is
+      F, L : Positive;
+   begin
+      Touched (B, F, L);
+      declare
+         Lines : constant Line_Array := Lines_Of (B, F, L);
+      begin
+         if L > F and then Is_Fence (To_String (Lines (F))) and then Is_Fence (To_String (Lines (L))) then
+            Put_Range (B, F, L, Lines (F + 1 .. L - 1), Keep_Selection => True);
+         else
+            declare
+               Fenced : Line_Array (F .. L + 2);
+            begin
+               Fenced (F) := To_Unbounded_String ("```");
+               Fenced (F + 1 .. L + 1) := Lines;
+               Fenced (L + 2) := To_Unbounded_String ("```");
+               declare
+                  Joined : Unbounded_String;
+                  First  : constant Natural := Line_First (B, F);
+                  Last   : constant Natural :=
+                    (if L < Line_Count (B) then Line_First (B, L + 1) - 1 else Length (B));
+               begin
+                  for N in Fenced'Range loop
+                     Append (Joined, Fenced (N));
+                     if N < Fenced'Last then
+                        Append (Joined, LF);
+                     end if;
+                  end loop;
+                  --  The cursor inside, at the end of the code.
+                  Replace_Selecting (B, First, Last, To_String (Joined), Length (Joined) - 3, 0);
+               end;
+            end;
+         end if;
+      end;
+   end Toggle_Code_Block;
+
+   --  The bytes the inline formats apply to: the selection without the
+   --  spaces at its ends, or the word around the cursor.
+   procedure Span_Of (B : Buffer; First, Last : out Natural) is
+      S : constant String := To_String (B.Data);
+   begin
+      First := Selection_First (B);
+      Last := Selection_Last (B);
+      if First = Last then
+         while First > 0 and then Is_Word (S (First)) loop
+            First := First - 1;
+         end loop;
+         while Last < S'Length and then Is_Word (S (Last + 1)) loop
+            Last := Last + 1;
+         end loop;
+      else
+         while First < Last and then (Is_Space (S (First + 1)) or else S (First + 1) in ASCII.LF | ASCII.CR) loop
+            First := First + 1;
+         end loop;
+         while Last > First and then (Is_Space (S (Last)) or else S (Last) in ASCII.LF | ASCII.CR) loop
+            Last := Last - 1;
+         end loop;
+      end if;
+   end Span_Of;
+
+   Mark_Char : constant array (Inline_Kind) of Character := [Strong | Emphasis => '*', Code => '`'];
+
+   --  How many of the mark's character run up to the span on each side.
+   procedure Runs (B : Buffer; Kind : Inline_Kind; First, Last : Natural; Before, After : out Natural) is
+      S  : constant String := To_String (B.Data);
+      Ch : constant Character := Mark_Char (Kind);
+   begin
+      Before := 0;
+      After := 0;
+      while First - Before > 0 and then S (First - Before) = Ch loop
+         Before := Before + 1;
+      end loop;
+      while Last + After < S'Length and then S (Last + After + 1) = Ch loop
+         After := After + 1;
+      end loop;
+   end Runs;
+
+   function Has (Kind : Inline_Kind; Before, After : Natural) return Boolean
+   is (case Kind is
+          when Strong   => Before >= 2 and then After >= 2,
+          when Emphasis => Before mod 2 = 1 and then After mod 2 = 1,
+          when Code     => Before >= 1 and then After >= 1);
+
+   function Inline_Mark (B : Buffer; Kind : Inline_Kind) return Boolean is
+      First, Last, Before, After : Natural;
+   begin
+      Span_Of (B, First, Last);
+      Runs (B, Kind, First, Last, Before, After);
+      return Has (Kind, Before, After);
+   end Inline_Mark;
+
+   procedure Toggle_Inline (B : in out Buffer; Kind : Inline_Kind) is
+      First, Last, Before, After : Natural;
+      --  The word at the cursor: formatted, and the cursor stays in it.
+      Word_At : constant Boolean := not Has_Selection (B);
+      Was     : constant Natural := B.Cursor;
+      Width : constant Positive := (if Kind = Strong then 2 else 1);
+      Mark  : constant String (1 .. Width) := [others => Mark_Char (Kind)];
+   begin
+      Span_Of (B, First, Last);
+      Runs (B, Kind, First, Last, Before, After);
+      declare
+         Inner : constant String := Slice (B.Data, First + 1, Last);
+      begin
+         if Has (Kind, Before, After) then
+            --  Take the marks away from both sides; Inner stays selected.
+            Replace_Selecting (B, First - Width, Last + Width, Inner, 1, Inner'Length);
+            if Word_At then
+               B.Cursor := Was - Width;
+               B.Anchor := B.Cursor;
+            end if;
+         elsif First = Last then
+            Replace_Selecting (B, First, Last, Mark & Mark, Width + 1, 0);   --  type between them
+         else
+            Replace_Selecting (B, First, Last, Mark & Inner & Mark, Width + 1, Width + Inner'Length);
+            if Word_At then
+               B.Cursor := Was + Width;
+               B.Anchor := B.Cursor;
+            end if;
+         end if;
+      end;
+   end Toggle_Inline;
+
+   function Written (Address : String) return String
+   is (if (for some C of Address => C in ' ' | '(' | ')' | ASCII.HT) then "<" & Address & ">" else Address);
+
+   --  Square brackets in a link's text would end it early.
+   function Bracketed (S : String) return String is
+      R : Unbounded_String;
+   begin
+      for C of S loop
+         if C in '[' | ']' then
+            Append (R, '\');
+         end if;
+         Append (R, C);
+      end loop;
+      return To_String (R);
+   end Bracketed;
+
+   procedure Insert_Reference (B : in out Buffer; Bang : String; Address : String; Otherwise : String) is
+      First, Last : Natural;
+   begin
+      if Has_Selection (B) then
+         Span_Of (B, First, Last);
+      else
+         First := B.Cursor;
+         Last := B.Cursor;
+      end if;
+      declare
+         Inner : constant String := (if First < Last then Slice (B.Data, First + 1, Last) else Otherwise);
+         S     : constant String := Bang & "[" & Bracketed (Inner) & "](" & Written (Address) & ")";
+      begin
+         Replace_Selecting (B, First, Last, S, S'Length + 1, 0);
+      end;
+   end Insert_Reference;
+
+   procedure Insert_Link (B : in out Buffer; Address : String) is
+   begin
+      Insert_Reference (B, "", Address, Address);
+   end Insert_Link;
+
+   procedure Insert_Picture (B : in out Buffer; Address : String) is
+      --  The file's name, without its folders or its ending.
+      From : Positive := Address'First;
+      Upto : Natural := Address'Last;
+   begin
+      for K in Address'Range loop
+         if Address (K) in '/' | '\' then
+            From := K + 1;
+         end if;
+      end loop;
+      for K in reverse From .. Address'Last loop
+         if Address (K) = '.' then
+            Upto := K - 1;
+            exit;
+         end if;
+      end loop;
+      Insert_Reference (B, "!", Address, (if Upto >= From then Address (From .. Upto) else "picture"));
+   end Insert_Picture;
+
+   procedure Insert_Rule (B : in out Buffer) is
+      --  A blank line on each side: under a paragraph's line, "---" would
+      --  make that line a heading.
+      S      : constant String := To_String (B.Data);
+      At_Pos : constant Natural := Selection_Last (B);
+      Start  : constant Natural := Start_Of_Line (B, At_Pos);
+      Before : constant String :=
+        (if At_Pos > Start then LF & LF
+         elsif At_Pos > 0 and then not (At_Pos >= 2 and then S (At_Pos - 1) = LF) then "" & LF
+         else "");
+      After  : constant String :=
+        (if At_Pos < S'Length and then S (At_Pos + 1) /= LF then LF & LF
+         elsif At_Pos < S'Length then "" & LF
+         else "" & LF);
+      Ins    : constant String := Before & "---" & After;
+   begin
+      Replace_Selecting (B, At_Pos, At_Pos, Ins, Ins'Length + 1, 0);
+   end Insert_Rule;
+
+   -------------------------------------------------------- on the page
+
+   function Line_Text_Of (B : Buffer; N : Positive) return String
+   is (Slice (B.Data, Line_First (B, N) + 1, Line_Last (B, N)));
+
+   function Current_Line (B : Buffer) return String
+   is (Slice (B.Data, Start_Of_Line (B, B.Cursor) + 1, End_Of_Line (B, B.Cursor)));
+
+   function In_Code_Block (B : Buffer) return Boolean is
+      Fences : Natural := 0;
+      Here   : constant Positive := Line_Of (B, B.Cursor);
+   begin
+      for N in 1 .. Here - 1 loop
+         if Is_Fence (Slice (B.Data, Line_First (B, N) + 1, Line_Last (B, N))) then
+            Fences := Fences + 1;
+         end if;
+      end loop;
+      return Fences mod 2 = 1;
+   end In_Code_Block;
+
+   procedure Page_Enter (B : in out Buffer) is
+   begin
+      if Has_Selection (B) then
+         Replace (B, Selection_First (B), Selection_Last (B), "", Other);
+      end if;
+      if In_Code_Block (B) then
+         declare
+            Here : constant Positive := Line_Of (B, B.Cursor);
+            Line : constant String := Slice (B.Data, Line_First (B, Here) + 1, Line_Last (B, Here));
+         begin
+            if Blank (Line) and then Here < Line_Count (B)
+              and then Is_Fence (Slice (B.Data, Line_First (B, Here + 1) + 1, Line_Last (B, Here + 1)))
+            then
+               --  Enter on an empty line at the code's end: out of it, to a
+               --  new paragraph after it.
+               declare
+                  Fence_End : constant Natural :=
+                    (if Here + 1 < Line_Count (B) then Line_First (B, Here + 2) - 1 else Length (B));
+                  Fence     : constant String := Slice (B.Data, Line_First (B, Here + 1) + 1, Fence_End);
+               begin
+                  Replace_Selecting (B, Line_First (B, Here), Fence_End, Fence & LF & LF,
+                                     Fence'Length + 3, 0);
+               end;
+            else
+               Insert (B, "" & LF);
+            end if;
+         end;
+         return;
+      end if;
+      --  At the end of what the line shows, with only marks after it
+      --  (the ** closing a bold word): the break goes after them.
+      declare
+         Rest : constant String := Slice (B.Data, B.Cursor + 1, End_Of_Line (B, B.Cursor));
+      begin
+         if Rest'Length > 0 and then (for all C of Rest => C in '*' | '_' | '`') then
+            Go (B, End_Of_Line (B, B.Cursor), False);
+         end if;
+      end;
+      declare
+         L     : constant String := Current_Line (B);
+         Start : constant Natural := Start_Of_Line (B, B.Cursor);
+         Kind  : Mark_Found;
+         From  : Positive;
+         Level : Heading_Level;
+      begin
+         Leading (L, Kind, From, Level);
+         case Kind is
+            when Bullet_Mark | Number_Mark | Quote_Mark =>
+               if Blank (L (From .. L'Last)) then
+                  --  An empty item ends the list (an empty quoted line, the
+                  --  quote), with a blank line after it: text right under
+                  --  an item would go on in the item.
+                  declare
+                     From_Here : Natural := Start;
+                  begin
+                     --  A quote's empty line before this one goes too.
+                     if Kind = Quote_Mark and then Start >= 2 then
+                        declare
+                           Prev_Start : constant Natural := Start_Of_Line (B, Start - 1);
+                           Prev       : constant String := Slice (B.Data, Prev_Start + 1, Start - 1);
+                        begin
+                           if Kind_Of (Prev) = Quote_Mark and then Blank (Prev (Prev'First + 1 .. Prev'Last)) then
+                              From_Here := Prev_Start;
+                           end if;
+                        end;
+                     end if;
+                     Replace_Selecting (B, From_Here, Start + L'Length, "" & LF, 2, 0);
+                  end;
+               elsif Kind = Bullet_Mark then
+                  Insert (B, LF & L (L'First .. From - 1));
+               elsif Kind = Quote_Mark then
+                  Insert (B, LF & ">" & LF & "> ");
+               else
+                  declare
+                     Digits_End : Positive := L'First;
+                  begin
+                     while L (Digits_End) not in '0' .. '9' loop
+                        Digits_End := Digits_End + 1;
+                     end loop;
+                     declare
+                        First_Digit : constant Positive := Digits_End;
+                     begin
+                        while L (Digits_End) in '0' .. '9' loop
+                           Digits_End := Digits_End + 1;
+                        end loop;
+                        declare
+                           Next  : constant Natural := Natural'Value (L (First_Digit .. Digits_End - 1)) + 1;
+                           Image : constant String := Natural'Image (Next);
+                        begin
+                           Insert (B, LF & L (L'First .. First_Digit - 1) & Image (2 .. Image'Last)
+                                   & L (Digits_End) & " ");
+                        end;
+                     end;
+                  end;
+               end if;
+            when others =>
+               --  A heading's or a paragraph's end: a new paragraph.
+               Replace (B, Selection_First (B), Selection_Last (B), LF & LF, Other);
+         end case;
+      end;
+   end Page_Enter;
+
+   function At_Block_Start (B : Buffer) return Boolean is
+      L     : constant String := Current_Line (B);
+      Start : constant Natural := Start_Of_Line (B, B.Cursor);
+      Kind  : Mark_Found;
+      From  : Positive;
+      Level : Heading_Level;
+   begin
+      if B.Cursor = Start then
+         return True;
+      end if;
+      Leading (L, Kind, From, Level);
+      return Kind /= No_Mark and then B.Cursor - Start = From - L'First;
+   end At_Block_Start;
+
+   procedure Join_Back (B : in out Buffer) is
+      Start : constant Natural := Start_Of_Line (B, B.Cursor);
+      S     : constant String := To_String (B.Data);
+      Q     : Natural := B.Cursor;
+   begin
+      if B.Cursor > Start then
+         --  Its marks go: a heading or an item becomes a paragraph, apart
+         --  from the text above it (under an item, it would go on in it).
+         declare
+            Above : constant Boolean :=
+              Start > 0 and then Start >= 2 and then S (Start - 1) /= LF
+              and then not Blank (Slice (B.Data, Start_Of_Line (B, Start - 1) + 1, Start - 1));
+         begin
+            Replace (B, Start, B.Cursor, (if Above then "" & LF else ""), Other);
+         end;
+         return;
+      end if;
+      --  Up over the line feeds and blank lines to the text before.
+      while Q > 0 and then S (Q) in ASCII.LF | ASCII.CR | ' ' | ASCII.HT loop
+         Q := Q - 1;
+      end loop;
+      if Q < B.Cursor then
+         Replace (B, Q, B.Cursor, "", Other);
+      end if;
+   end Join_Back;
+
+   procedure Leave_Last_Block (B : in out Buffer) is
+      Last_Line : constant String := Line_Text_Of (B, Line_Count (B));
+   begin
+      if Is_Fence (Last_Line) or else In_Code_Block (B) then
+         Go (B, Length (B), False);
+         Replace (B, Length (B), Length (B), LF & LF, Other);
+      end if;
+   end Leave_Last_Block;
+
+   function At_Line_End (B : Buffer) return Boolean is (B.Cursor = End_Of_Line (B, B.Cursor));
+
+   procedure Join_Forward (B : in out Buffer) is
+      S : constant String := To_String (B.Data);
+      Q : Natural := B.Cursor;
+   begin
+      while Q < S'Length and then S (Q + 1) in ASCII.LF | ASCII.CR | ' ' | ASCII.HT loop
+         Q := Q + 1;
+      end loop;
+      if Q = B.Cursor then
+         return;
+      end if;
+      --  And the next block's marks.
+      declare
+         Rest  : constant String := S (Q + 1 .. End_Of_Line (B, Q));
+         Kind  : Mark_Found;
+         From  : Positive;
+         Level : Heading_Level;
+      begin
+         if Rest'Length > 0 then
+            Leading (Rest, Kind, From, Level);
+            if Kind /= No_Mark then
+               Q := Q + (From - Rest'First);
+            end if;
+         end if;
+      end;
+      Replace_Selecting (B, B.Cursor, Q, "", 1, 0);
+   end Join_Forward;
+
+   procedure Remove (B : in out Buffer; First, Last : Natural) is
+   begin
+      if First < Last and then Last <= Length (B) then
+         Replace (B, First, Last, "", Other);
+      end if;
+   end Remove;
+
+end Scriptor.Buffers;
