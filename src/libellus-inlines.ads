@@ -116,27 +116,34 @@ package Libellus.Inlines with SPARK_Mode is
    --  Room that is always enough for a document read from Source.
    function Text_Room (Source : String) return Natural is (Source'Length + 16)
    with Pre => Source'Length <= Blocks.Max_Source;
-   function Inline_Room (Source : String) return Inline_Id is (Inline_Id (2 * Source'Length + 16))
+   function Inline_Room (Source : String) return Inline_Id
+   is (Inline_Id (2 * Natural'Min (Source'Length, Natural'Last / 2 - 16) + 16))
    with Pre => Source'Length <= Blocks.Max_Source;
    function Reference_Room (Source : String) return Natural is (Source'Length / 4 + 1)
    with Pre => Source'Length <= Blocks.Max_Source;
    --  Case folding can triple a label's length.
-   function Label_Room (Source : String) return Natural is (3 * Source'Length + 16)
+   function Label_Room (Source : String) return Natural
+   is (3 * Natural'Min (Source'Length, (Natural'Last - 32) / 3) + 16)
    with Pre => Source'Length <= Blocks.Max_Source;
-   function Stack_Room (Source : String) return Natural is (2 * Source'Length + 16)
+   function Stack_Room (Source : String) return Natural
+   is (2 * Natural'Min (Source'Length, Natural'Last / 2 - 16) + 16)
    with Pre => Source'Length <= Blocks.Max_Source;
 
    --  S with its backslash escapes and character references read, as a
    --  link's destination or title is: into Into (Into'First .. Last).
-   --  Into'Length >= 2 * S'Length is always enough.
+   --  Into'Length >= 2 * S'Length is always enough; what does not fit is
+   --  left out.
    procedure Unescape (S : String; Into : in out String; Last : out Natural)
-   with Pre  => Into'Length >= 2 * S'Length and then Into'First = 1,
+   with Pre  => S'Last < Positive'Last - 2 and then Into'First = 1 and then Into'Last >= 0,
         Post => Last <= Into'Last;
 
    --  Read the inlines of D's paragraphs and headings into C: Root_Of gives
    --  a block's inlines; Hidden marks a paragraph that was nothing but link
    --  reference definitions, which is not shown.
    procedure Read (Source : String; D : Blocks.Document; C : in out Content)
-   with Pre => C.Max_Blocks >= D.Max_Nodes and then C.Max_Inlines >= 1;
+   with Pre => Source'Last < Positive'Last and then Blocks.Valid (D)
+               and then C.Max_Blocks >= D.Max_Nodes and then C.Max_Inlines >= 1
+               and then C.Max_Inlines < Inline_Id'Last and then C.Max_Text <= Blocks.Max_Source + 16
+               and then C.Max_Labels < Natural'Last;
 
 end Libellus.Inlines;

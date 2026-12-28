@@ -6,7 +6,9 @@ package Libellus.Tags with SPARK_Mode, Pure is
 
    --  S (I .. Last) begins with Prefix, ignoring ASCII case.
    function Starts_With (S : String; I : Positive; Last : Natural; Prefix : String) return Boolean
-   with Pre => I in S'Range and then Last <= S'Last and then Prefix'Length <= 64;
+   with Pre  => I in S'Range and then Last <= S'Last and then Prefix'Length <= 64,
+        Post => (if Starts_With'Result and then Prefix'Length > 0
+                 then Last >= I and then Last - I + 1 >= Prefix'Length);
 
    --  Where an open tag that starts at S (I), with '<', ends: the index of
    --  its '>', or 0 when S (I .. Last) does not start with one.

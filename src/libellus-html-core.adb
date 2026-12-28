@@ -10,11 +10,20 @@ package body Libellus.HTML.Core with SPARK_Mode is
                      Pass_Raw_HTML : Boolean)
    is
 
+      --  Room to read Length bytes of a destination, title or info string
+      --  into: their references can be longer than they are (an entity of
+      --  five bytes stands for six). At the extreme, what does not fit is
+      --  left out.
+      function Room (Length : Natural) return Natural
+      is (if Length <= (Natural'Last - 16) / 2 then 2 * Length + 8 else Natural'Last - 8);
+
       procedure Put (S : String)
       with Pre => Into.Last <= Into.Capacity, Post => Into.Last <= Into.Capacity
       is
       begin
-         if Into.Overflow or else S'Length > Into.Capacity - Into.Last then
+         if S'Length = 0 then
+            return;
+         elsif Into.Overflow or else S'Length > Into.Capacity - Into.Last then
             Into.Overflow := True;
             return;
          end if;
@@ -51,6 +60,27 @@ package body Libellus.HTML.Core with SPARK_Mode is
             when others => Put (Ch);
          end case;
       end Put_Escaped;
+
+      --  A code block's language, from the first word of its info string,
+      --  with the info string's escapes and references read. In a
+      --  subprogram of its own so that Plain's size comes from a parameter
+      --  (SPARK sizes nothing by a variable).
+      procedure Put_Language (Info : String)
+      with Pre  => Into.Last <= Into.Capacity and then Info'Length <= Blocks.Max_Source
+                   and then Info'Last < Positive'Last - 2,
+           Post => Into.Last <= Into.Capacity
+      is
+         Plain : String (1 .. Room (Info'Length)) := [others => ' '];
+         P     : Natural;
+      begin
+         Inlines.Unescape (Info, Plain, P);
+         Put (" class=""language-");
+         for K in 1 .. P loop
+            pragma Loop_Invariant (Into.Last <= Into.Capacity);
+            Put_Escaped (Plain (K));
+         end loop;
+         Put ("""");
+      end Put_Language;
 
       procedure Put_Escaped (First : Positive; Last : Natural)
       with Pre => Into.Last <= Into.Capacity, Post => Into.Last <= Into.Capacity
@@ -134,7 +164,7 @@ package body Libellus.HTML.Core with SPARK_Mode is
          Raw   : constant String :=
            (if N.Dest_First in C.Text'Range and then N.Dest_Last <= C.Text'Last
             then C.Text (N.Dest_First .. N.Dest_Last) else "");
-         Plain : String (1 .. 2 * Raw'Length + 8) := [others => ' '];
+         Plain : String (1 .. Room (Raw'Length)) := [others => ' '];
          Last  : Natural;
          Hex   : constant String := "0123456789ABCDEF";
 
@@ -142,16 +172,18 @@ package body Libellus.HTML.Core with SPARK_Mode is
          is (if Ch in 'A' .. 'Z' then Character'Val (Character'Pos (Ch) + 32) else Ch);
 
          function Begins (Prefix : String) return Boolean
-         is (Last >= Prefix'Length
+         is (Last <= Plain'Last and then Last >= Prefix'Length
              and then (for all K in Prefix'Range => Lower (Plain (K - Prefix'First + 1)) = Prefix (K)));
 
          function Is_Hex (Ch : Character) return Boolean is (Ch in '0' .. '9' | 'a' .. 'f' | 'A' .. 'F');
       begin
-         if N.Autolink then
+         if N.Autolink and then Raw'Length <= Plain'Length then
             Last := Raw'Length;
             Plain (1 .. Last) := Raw;
-         else
+         elsif Raw'Last < Positive'Last - 2 then
             Inlines.Unescape (Raw, Plain, Last);
+         else
+            Last := 0;
          end if;
          if N.Mail then
             Put ("mailto:");
@@ -167,11 +199,11 @@ package body Libellus.HTML.Core with SPARK_Mode is
             I : Positive := 1;
          begin
             while I <= Last loop
-               pragma Loop_Invariant (Into.Last <= Into.Capacity);
+               pragma Loop_Invariant (Into.Last <= Into.Capacity and then I >= 1 and then Last <= Plain'Last);
                declare
                   Ch : constant Character := Plain (I);
                begin
-                  if Ch = '%' and then I + 2 <= Last and then Is_Hex (Plain (I + 1)) and then Is_Hex (Plain (I + 2))
+                  if Ch = '%' and then Last - I >= 2 and then Is_Hex (Plain (I + 1)) and then Is_Hex (Plain (I + 2))
                   then
                      Put (Plain (I .. I + 2));
                      I := I + 3;
@@ -199,10 +231,12 @@ package body Libellus.HTML.Core with SPARK_Mode is
          Raw   : constant String :=
            (if N.Title_First in C.Text'Range and then N.Title_Last <= C.Text'Last
             then C.Text (N.Title_First .. N.Title_Last) else "");
-         Plain : String (1 .. 2 * Raw'Length + 8) := [others => ' '];
-         Last  : Natural;
+         Plain : String (1 .. Room (Raw'Length)) := [others => ' '];
+         Last  : Natural := 0;
       begin
-         Inlines.Unescape (Raw, Plain, Last);
+         if Raw'Last < Positive'Last - 2 then
+            Inlines.Unescape (Raw, Plain, Last);
+         end if;
          for K in 1 .. Last loop
             pragma Loop_Invariant (Into.Last <= Into.Capacity);
             Put_Escaped (Plain (K));
@@ -223,7 +257,10 @@ package body Libellus.HTML.Core with SPARK_Mode is
             return;
          end if;
          Cur := C.Nodes (Root).First_Child;
-         for Step in 1 .. 2 * Natural (C.Count) + 2 loop
+         --  Each inline is entered and left once.
+         for Step in 1 .. (if C.Count <= Inline_Id (Natural'Last / 2 - 2) then 2 * Natural (C.Count) + 2
+                           else Natural'Last)
+         loop
             pragma Loop_Invariant (Into.Last <= Into.Capacity);
             exit when Cur not in C.Nodes'Range or else Cur = Root;
             declare
@@ -278,7 +315,7 @@ package body Libellus.HTML.Core with SPARK_Mode is
                            Put_URL (N);
                            Put (""" alt=""");
                         end if;
-                        Alt := Alt + 1;
+                        Alt := (if Alt < Natural'Last then Alt + 1 else Alt);
                      when Raw_HTML =>
                         --  Safe output, and every alt text, write it as text.
                         if Pass_Raw_HTML and then Alt = 0 then
@@ -384,7 +421,7 @@ package body Libellus.HTML.Core with SPARK_Mode is
                   Cr;
                end if;
             when Paragraph =>
-               if C.Hidden (Id) then
+               if Id in C.Hidden'Range and then C.Hidden (Id) then
                   null;   --  only link reference definitions
                elsif not In_Tight_Item (Id) then
                   if Entering then
@@ -395,7 +432,7 @@ package body Libellus.HTML.Core with SPARK_Mode is
                      Cr;
                   end if;
                end if;
-               if Entering and then not C.Hidden (Id) then
+               if Entering and then not (Id in C.Hidden'Range and then C.Hidden (Id)) then
                   Put_Inlines (Id);
                end if;
             when Heading =>
@@ -426,31 +463,21 @@ package body Libellus.HTML.Core with SPARK_Mode is
                      First : Positive := N.Info_First;
                      Last  : Natural;
                   begin
-                     while First <= N.Info_Last and then First in Source'Range
+                     while First <= N.Info_Last and then First in Source'Range and then First < Positive'Last
                        and then Is_Space_Or_Tab (Source (First))
                      loop
                         First := First + 1;
                      end loop;
                      Last := First - 1;
-                     while Last < N.Info_Last and then Last < Source'Last
+                     while Last < N.Info_Last and then Last < Source'Last and then Last + 1 >= Source'First
                        and then not Is_Space_Or_Tab (Source (Last + 1))
                      loop
                         Last := Last + 1;
                      end loop;
-                     if Last >= First and then First in Source'Range and then Last <= Source'Last then
-                        --  The info string's escapes and references are read.
-                        declare
-                           Plain : String (1 .. 2 * (Last - First + 1) + 8) := [others => ' '];
-                           P     : Natural;
-                        begin
-                           Inlines.Unescape (Source (First .. Last), Plain, P);
-                           Put (" class=""language-");
-                           for K in 1 .. P loop
-                              pragma Loop_Invariant (Into.Last <= Into.Capacity);
-                              Put_Escaped (Plain (K));
-                           end loop;
-                           Put ("""");
-                        end;
+                     if Last >= First and then First in Source'Range and then Last <= Source'Last
+                       and then Last - First < Blocks.Max_Source and then Last < Positive'Last - 2
+                     then
+                        Put_Language (Source (First .. Last));
                      end if;
                   end;
                   Put (">");
@@ -487,7 +514,9 @@ package body Libellus.HTML.Core with SPARK_Mode is
    begin
       --  Every node is entered and left once: a walk of at most 2 * Count
       --  steps (the bound also ends the walk on a malformed tree).
-      for Step in 1 .. 2 * Natural (D.Count) + 2 loop
+      for Step in 1 .. (if D.Count <= Node_Id (Natural'Last / 2 - 2) then 2 * Natural (D.Count) + 2
+                        else Natural'Last)
+      loop
          pragma Loop_Invariant (Into.Last <= Into.Capacity);
          exit when Cur not in D.Nodes'Range or else Cur > D.Count;
          Visit (Cur, Entering);

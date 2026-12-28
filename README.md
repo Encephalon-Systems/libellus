@@ -1,8 +1,8 @@
 # Libellus
 
 Libellus ("little book") is a CommonMark reader in Ada, written in SPARK
-so that it can be proved free of run-time errors. Part of it is proved so
-far (see Status). It is part of Encephalon Systems, beside Discere,
+so that it can be proved free of run-time errors, and it is: every check
+in the library is proved (see Status). It is part of Encephalon Systems, beside Discere,
 Fenestra and Tabula.
 
 It reads Markdown as the CommonMark Spec, version 0.31.2, describes it,
@@ -13,8 +13,7 @@ a reader should not let in.
 ## Status
 
 All of CommonMark 0.31.2 is read: **every one of the spec's 652 examples
-passes**. Stage 1 is fully proved in SPARK; the parsers of stages 2 and 3
-work and are tested, and their proofs are under way.
+passes**, and the whole library is proved in SPARK.
 
 | Package | What it holds |
 |---|---|
@@ -33,11 +32,11 @@ through `Libellus.HTML.Conformance` (in `tests/`, not in the library), the
 only route that passes raw HTML through. No program built from `src/` can
 reach it.
 
-SPARK: stage 1 proved in full, and `Link_Syntax` and `Tags` with it. The
-block and inline parsers (`Blocks`, `Inlines`) and the renderer still need
-their loop variants, invariants and bounds.
-
-Next: the rest of the proofs.
+SPARK: everything in `src/` is proved, 1,884 checks with none left
+unproved (gnatprove 16.2, `--level=2 --timeout=20`): no run-time error
+(no index out of range, no overflow), every loop ends, and every contract
+holds. The parsers and the renderer are proved for any input within the
+limits their preconditions state (a source under 2**30 bytes).
 
 ## Building and testing
 
