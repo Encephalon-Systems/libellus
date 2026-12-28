@@ -249,6 +249,38 @@ begin
    Insert_Rule (B);
    Check ("a rule alone", Text (B) = "---" & LF);
 
+   --  Bold and italic around a longer phrase.
+   Load (B, "**bold and marked** after");
+   Text_Start (B);
+   for K in 1 .. 8 loop
+      Right (B);
+   end loop;
+   Check ("in the middle of a bold phrase", Inline_Mark (B, Strong) and then not Inline_Mark (B, Emphasis));
+   Toggle_Inline (B, Strong);
+   Check ("bold off from its ends", Text (B) = "bold and marked after" and then Cursor (B) = 6);
+   Load (B, "**a** b **c**");
+   Text_Start (B);
+   for K in 1 .. 6 loop
+      Right (B);
+   end loop;
+   Check ("between two bold words is not bold", not Inline_Mark (B, Strong));
+   Load (B, "*one two* three");
+   Text_Start (B);
+   for K in 1 .. 6 loop
+      Right (B);
+   end loop;
+   Check ("in the middle of an italic phrase", Inline_Mark (B, Emphasis) and then not Inline_Mark (B, Strong));
+   Toggle_Inline (B, Emphasis);
+   Check ("italic off from its ends", Text (B) = "one two three");
+   Load (B, "***both of them***");
+   Text_Start (B);
+   for K in 1 .. 9 loop
+      Right (B);
+   end loop;
+   Check ("bold and italic both", Inline_Mark (B, Strong) and then Inline_Mark (B, Emphasis));
+   Toggle_Inline (B, Emphasis);
+   Check ("italic off, bold kept", Text (B) = "**both of them**");
+
    --  Highlight, underline and strike: inline HTML.
    Load (B, "a word here");
    Select_All (B);

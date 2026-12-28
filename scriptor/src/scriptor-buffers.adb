@@ -1143,12 +1143,86 @@ package body Scriptor.Buffers is
           when Emphasis => Before mod 2 = 1 and then After mod 2 = 1,
           when Code     => Before >= 1 and then After >= 1);
 
+   --  Whether a run of N of the mark's character opens or closes Kind:
+   --  ** does bold, * italic, *** both; a run of backticks, code.
+   function Counts (Kind : Inline_Kind; N : Natural) return Boolean
+   is (case Kind is
+          when Strong   => N >= 2,
+          when Emphasis => N mod 2 = 1,
+          when Code     => N >= 1);
+
+   --  The marks of Kind around First .. Last further off on their line (the
+   --  cursor in the middle of a bold phrase): with the runs of the mark's
+   --  character before First counted, Kind is open there, and Open_At is
+   --  where the run that opened it ends; Close_At is where the next run
+   --  after Last that closes it begins.
+   procedure Enclosing (B : Buffer; Kind : Inline_Kind; First, Last : Natural; Found : out Boolean;
+                        Open_At, Close_At : out Natural)
+   is
+      S          : constant String := To_String (B.Data);
+      Ch         : constant Character := Mark_Char (Kind);
+      Line_Start : constant Natural := Start_Of_Line (B, First);
+      Line_End   : constant Natural := End_Of_Line (B, Last);
+      Open       : Boolean := False;
+      I          : Natural := Line_Start + 1;
+   begin
+      Found := False;
+      Open_At := 0;
+      Close_At := 0;
+      while I <= First loop
+         if S (I) = Ch and then (I = 1 or else S (I - 1) /= '\') then
+            declare
+               J : Natural := I;
+            begin
+               while J < First and then S (J + 1) = Ch loop
+                  J := J + 1;
+               end loop;
+               if Counts (Kind, J - I + 1) then
+                  Open := not Open;
+                  Open_At := J;   --  the run's last byte
+               end if;
+               I := J + 1;
+            end;
+         else
+            I := I + 1;
+         end if;
+      end loop;
+      if not Open then
+         return;
+      end if;
+      I := Last + 1;
+      while I <= Line_End loop
+         if S (I) = Ch and then S (I - 1) /= '\' then
+            declare
+               J : Natural := I;
+            begin
+               while J < Line_End and then S (J + 1) = Ch loop
+                  J := J + 1;
+               end loop;
+               if Counts (Kind, J - I + 1) then
+                  Close_At := I - 1;   --  before the run's first byte
+                  Found := True;
+                  return;
+               end if;
+               I := J + 1;
+            end;
+         else
+            I := I + 1;
+         end if;
+      end loop;
+   end Enclosing;
+
    function Inline_Mark (B : Buffer; Kind : Inline_Kind) return Boolean is
-      First, Last, Before, After : Natural;
+      First, Last, Before, After, Open_At, Close_At : Natural;
+      Found : Boolean;
    begin
       Span_Of (B, First, Last);
       Runs (B, Kind, First, Last, Before, After);
-      return Has (Kind, Before, After);
+      if Has (Kind, Before, After) then
+         return True;
+      end if;
+      Enclosing (B, Kind, First, Last, Found, Open_At, Close_At);
+      return Found;
    end Inline_Mark;
 
    function Open_Of (Kind : Tag_Kind) return String
@@ -1248,6 +1322,33 @@ package body Scriptor.Buffers is
    begin
       Span_Of (B, First, Last);
       Runs (B, Kind, First, Last, Before, After);
+      if not Has (Kind, Before, After) then
+         --  Inside a longer bold phrase: its marks go, from both its ends.
+         declare
+            Open_At, Close_At : Natural;
+            Found             : Boolean;
+         begin
+            Enclosing (B, Kind, First, Last, Found, Open_At, Close_At);
+            if Found then
+               declare
+                  Sel_From : constant Natural := Selection_First (B);
+                  Sel_To   : constant Natural := Selection_Last (B);
+                  Inner    : constant String := Slice (B.Data, Open_At + 1, Close_At);
+               begin
+                  --  Open_At - Width .. Open_At and Close_At .. Close_At + Width
+                  --  are the marks taken away; the text between them stays.
+                  Replace (B, Open_At - Width, Close_At + Width, Inner, Other);
+                  B.Anchor := Sel_From - Width;
+                  B.Cursor := Sel_To - Width;
+                  if Word_At then
+                     B.Cursor := Was - Width;
+                     B.Anchor := B.Cursor;
+                  end if;
+               end;
+               return;
+            end if;
+         end;
+      end if;
       declare
          Inner : constant String := Slice (B.Data, First + 1, Last);
       begin
