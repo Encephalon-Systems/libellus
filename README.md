@@ -97,8 +97,8 @@ bin/lector FILE.md --shot OUT.ppm 900 1000 # drawn without a display, saved
 *Scriptor* ("writer") edits a Markdown document as a document: you type on
 the drawn page, as in a word processor, and everything that changes the
 text has a button or a menu item. As in a word processor, menus keep the
-toolbar to one row: File (Open, Save, the files beside the page, Quit;
-Alt+F), Edit (Undo, Redo, Cut, Copy, Paste, Select all), the paragraph's
+toolbar to one row: File (New, Open, Save, Save as, the files beside the
+page, Quit; Alt+F), Edit (Undo, Redo, Cut, Copy, Paste, Select all), the paragraph's
 style (named for the style at the cursor: Paragraph, Heading 1 to 6),
 Format (Bold, Italic, Underline, Strike, Highlight) and Lists (Bullets,
 Numbers, No list, Indent more, Indent less). Code, Quote, Code block,
@@ -106,7 +106,17 @@ Link, Picture and Line are buttons. A button shows as pressed when the text at
 the cursor already has that form. Link and Picture ask for the address on
 the status bar. The Markdown itself is in a side pane, closed until the
 Markdown button opens it, and can be edited there too. The files are
-Lector's tree, and Scriptor, like Lector, never runs or fetches anything.
+Lector's tree, and Scriptor, like Lector, never runs anything, and fetches
+a picture from the web only once you have said yes for that document.
+
+Save as (Ctrl+Shift+S) puts the document anywhere: a folder elsewhere in
+the home folder, `~/...`, or a flash drive. The question starts from where
+the document is now; Ctrl+Backspace takes off the last part of the path,
+Tab completes a folder's or a document's name as a terminal does, and the
+drives plugged in are named. A file already there is replaced only when
+Enter is pressed again for it. New… takes the same names.
+
+![Scriptor, with the CommonMark test document](scriptor/screen.png)
 
 CommonMark has no marks for underline, strike or highlight, so Scriptor
 writes them as the inline HTML a CommonMark reader keeps (`<u>`, `<s>`,

@@ -24,9 +24,9 @@
 --  Keys: typing, Backspace, Delete, the arrows, Home, End, Page Up/Down;
 --  with Shift they select; Ctrl+Home, Ctrl+End go to either end. Ctrl+A
 --  selects all; Ctrl+X, Ctrl+C, Ctrl+V; Ctrl+Z undoes and Ctrl+Y (or
---  Ctrl+Shift+Z) redoes; Ctrl+S saves; Ctrl+B bold, Ctrl+I italic, Ctrl+U
---  underline, Ctrl+E
---  code, Ctrl+K a link. Ctrl+O goes to the files and Esc comes back. Esc
+--  Ctrl+Shift+Z) redoes; Ctrl+S saves, and Ctrl+Shift+S saves as
+--  (anywhere, a flash drive too; Tab completes the name); Ctrl+B bold,
+--  Ctrl+I italic, Ctrl+U underline, Ctrl+E code, Ctrl+K a link. Ctrl+O goes to the files and Esc comes back. Esc
 --  leaves. Alt+F opens the File menu; in a menu, Up and Down choose,
 --  Enter does it, Left and Right go to the menu beside it, Esc closes it.
 --  On a list item, Tab nests it under the item before it and Shift+Tab
@@ -37,6 +37,7 @@
 --  unsaved changes asks for the same key again first.
 with Ada.Command_Line;      use Ada.Command_Line;
 with Ada.Directories;
+with Ada.Environment_Variables;
 with Ada.Exceptions;
 with Ada.Streams.Stream_IO;
 with Ada.Calendar;
@@ -135,8 +136,13 @@ procedure Scriptor.Main is
    To_Caret   : Boolean := False;      --  scroll the page to the cursor when it is next drawn
 
    --  Link and Picture ask where to, on the status bar; New asks for a name.
-   type Asking_For is (No_Address, Link_Address, Picture_Address, New_Name);
+   type Asking_For is (No_Address, Link_Address, Picture_Address, New_Name, Save_As_Name);
    Address_For : Asking_For := No_Address;
+   --  While a name is asked for: what Tab found, a folder that is not
+   --  there, or the drives; shown in place of the keys until the next key.
+   Prompt_Note   : Unbounded_String;
+   --  A file Save as would replace, once Enter has been pressed for it.
+   Replace_Asked : Unbounded_String;
    Address     : Fenestra.Widgets.Text_Input;
 
    Top_Line   : Positive := 1;     --  the first line shown
@@ -176,7 +182,7 @@ procedure Scriptor.Main is
 
    --  The menus' items.
    type Item is
-     (New_Item, Open_Item, Save_Item, Files_Item, Quit_Item,
+     (New_Item, Open_Item, Save_Item, Save_As_Item, Files_Item, Quit_Item,
       Undo_Item, Redo_Item, Cut_Item, Copy_Item, Paste_Item, Select_All_Item,
       Bold_Item, Italic_Item, Underline_Item, Strike_Item, Highlight_Item,
       Paragraph_Item, H1_Item, H2_Item, H3_Item, H4_Item, H5_Item, H6_Item,
@@ -298,13 +304,16 @@ procedure Scriptor.Main is
 
    --  Written beside the document and then put in its place, so a failed
    --  save leaves the last one whole.
-   procedure Save is
+   procedure Save_To (Name : String; Ok : out Boolean) is
       package SIO renames Ada.Streams.Stream_IO;
-      Name : constant String := To_String (Path);
       Temp : constant String := Name & ".scriptor-saving";
       F    : SIO.File_Type;
       Done : Boolean;
+      --  Characters a flash drive's FAT cannot hold in a name.
+      function FAT_Refuses return Boolean is
+        (for some Ch of Ada.Directories.Simple_Name (Name) => Ch in ':' | '*' | '?' | '"' | '<' | '>' | '|' | '\');
    begin
+      Ok := False;
       if Name = "" then
          return;
       end if;
@@ -316,9 +325,7 @@ procedure Scriptor.Main is
          raise Ada.Directories.Use_Error with "it could not be put in place of the old one";
       end if;
       Mark_Saved (B);
-      Note_Is := To_Unbounded_String ("Saved " & Ada.Directories.Simple_Name (Name));
-      Lector.Tree.Load (Files, Lector.Tree.Folder_Of (Files));
-      Lector.Tree.Reveal (Files, Name);
+      Ok := True;
    exception
       when E : others =>
          if SIO.Is_Open (F) then
@@ -327,7 +334,22 @@ procedure Scriptor.Main is
          if Ada.Directories.Exists (Temp) then
             Ada.Directories.Delete_File (Temp);
          end if;
-         Note_Is := To_Unbounded_String ("Not saved" & Reason (E));
+         Note_Is := To_Unbounded_String
+           ("Not saved" & Reason (E)
+            & (if FAT_Refuses then " (a flash drive cannot hold : * ? "" < > | \ in a name)" else ""));
+   end Save_To;
+
+   --  The document saved where it is.
+   procedure Save is
+      Name : constant String := To_String (Path);
+      Ok   : Boolean;
+   begin
+      Save_To (Name, Ok);
+      if Ok then
+         Note_Is := To_Unbounded_String ("Saved " & Ada.Directories.Simple_Name (Name));
+         Lector.Tree.Load (Files, Lector.Tree.Folder_Of (Files));
+         Lector.Tree.Reveal (Files, Name);
+      end if;
    end Save;
 
    --  Read the text again when it changed since Libellus last did.
@@ -687,6 +709,7 @@ procedure Scriptor.Main is
    function Item_Label (I : Item) return String
    is (case I is
           when New_Item => "New…", when Open_Item => "Open…", when Save_Item => "Save",
+          when Save_As_Item => "Save as…",
           when Files_Item => (if Show_Files then "Hide the files" else "Show the files"),
           when Quit_Item => "Quit",
           when Undo_Item => "Undo", when Redo_Item => "Redo", when Cut_Item => "Cut", when Copy_Item => "Copy",
@@ -700,6 +723,7 @@ procedure Scriptor.Main is
    function Item_Keys (I : Item) return String
    is (case I is
           when New_Item => "Ctrl+N", when Open_Item => "Ctrl+O", when Save_Item => "Ctrl+S",
+          when Save_As_Item => "Ctrl+Shift+S",
           when Quit_Item => "Esc",
           when Indent_Item => "Tab", when Outdent_Item => "Shift+Tab",
           when Undo_Item => "Ctrl+Z", when Redo_Item => "Ctrl+Y", when Cut_Item => "Ctrl+X",
@@ -710,6 +734,7 @@ procedure Scriptor.Main is
    function Usable (I : Item) return Boolean
    is (case I is
           when Save_Item => Has_Document and then Modified (B),
+          when Save_As_Item => Has_Document,
           when Indent_Item => Has_Document and then Can_Indent (B),
           when Outdent_Item => Has_Document and then Can_Outdent (B),
           when Undo_Item => Has_Document and then Can_Undo (B),
@@ -789,25 +814,260 @@ procedure Scriptor.Main is
       Menu_Open := False;
       Address_For := New_Name;
       Address := (others => <>);
+      Prompt_Note := Null_Unbounded_String;
    end Ask_New;
 
-   --  A new, empty document named Name in the folder the files show, made
-   --  on the disk at once so it is in the list. ".md" is added when the
-   --  name has no extension of Markdown's. A name already taken opens that
-   --  document rather than emptying it.
+   function Home_Folder return String is (Ada.Environment_Variables.Value ("HOME", ""));
+
+   --  What was typed, with "~" for the home folder and a name without a
+   --  folder taken to be in the folder the files show.
+   function Absolute (Typed : String) return String is
+      T : constant String := Ada.Strings.Fixed.Trim (Typed, Ada.Strings.Both);
+      E : constant String :=
+        (if T = "~" then Home_Folder
+         elsif T'Length >= 2 and then T (T'First .. T'First + 1) = "~/" then Home_Folder & T (T'First + 1 .. T'Last)
+         else T);
+   begin
+      return (if E /= "" and then E (E'First) = '/' then E else Lector.Tree.Folder_Of (Files) & "/" & E);
+   end Absolute;
+
+   function Is_Folder (Name : String) return Boolean is
+     (Ada.Directories.Exists (Name)
+      and then Ada.Directories."=" (Ada.Directories.Kind (Name), Ada.Directories.Directory));
+
+   --  A typed place as a document's full name: a folder (one that is
+   --  there, or written with "/" at its end) takes Keep_Name, "" when
+   --  there is none to keep; ".md" is added when the name has no
+   --  extension of Markdown's.
+   function Where_Of (Typed, Keep_Name : String) return String is
+      A      : constant String := Absolute (Typed);
+      Folder : constant Boolean := A (A'Last) = '/' or else Is_Folder (A);
+      Last   : Natural := A'Last;
+   begin
+      while Last > A'First and then A (Last) = '/' loop
+         Last := Last - 1;
+      end loop;
+      if Folder and then Keep_Name = "" then
+         return "";
+      end if;
+      declare
+         File : constant String :=
+           Ada.Directories.Full_Name (if Folder then A (A'First .. Last) & "/" & Keep_Name else A);
+      begin
+         return (if Lector.Tree.Is_Markdown (File) then File else File & ".md");
+      end;
+   end Where_Of;
+
+   --  The drives plugged in (the folders udisks mounts them in), for the
+   --  question: "" when there are none.
+   function Drives return String is
+      User   : constant String := Ada.Environment_Variables.Value ("USER", "");
+      Found  : Unbounded_String;
+      procedure Look_In (Folder : String) is
+         use Ada.Directories;
+         S : Search_Type;
+         D : Directory_Entry_Type;
+      begin
+         if User = "" or else not Is_Folder (Folder) then
+            return;
+         end if;
+         Start_Search (S, Folder, "", [Directory => True, others => False]);
+         while More_Entries (S) loop
+            Get_Next_Entry (S, D);
+            if Simple_Name (D) /= "." and then Simple_Name (D) /= ".." then
+               Append (Found, (if Length (Found) > 0 then ", " else "") & Simple_Name (D));
+            end if;
+         end loop;
+         End_Search (S);
+      exception
+         when others => null;
+      end Look_In;
+   begin
+      Look_In ("/run/media/" & User);
+      Look_In ("/media/" & User);
+      return To_String (Found)
+        & (if Length (Found) = 0 then ""
+           elsif Is_Folder ("/run/media/" & User) then " in /run/media/" & User else " in /media/" & User);
+   end Drives;
+
+   --  Save as: the question, with where the document is now to edit.
+   procedure Ask_Save_As is
+      Plugged : constant String := Drives;
+   begin
+      Menu_Open := False;
+      if not Has_Document then
+         return;
+      end if;
+      Address_For := Save_As_Name;
+      Address := (others => <>);
+      Fenestra.Widgets.Insert (Address, To_String (Path));
+      Replace_Asked := Null_Unbounded_String;
+      Prompt_Note := To_Unbounded_String
+        (if Plugged /= "" then "Drives: " & Plugged else "Tab completes a name");
+   end Ask_Save_As;
+
+   --  Tab in the question: the name being typed completed as far as the
+   --  folder's names agree (folders, and Markdown documents), as a
+   --  terminal does; the choices are shown when there are several.
+   procedure Complete is
+      use Ada.Directories;
+      Typed : constant String := To_String (Address.Value);
+      A     : constant String := Absolute (Typed);
+      Cut   : Natural := 0;
+      Count : Natural := 0;
+      Same  : Unbounded_String;
+      Shown : Unbounded_String;
+      Dir   : Boolean := False;
+   begin
+      if Ada.Strings.Fixed.Trim (Typed, Ada.Strings.Both) = "~" then
+         Address := (others => <>);
+         Fenestra.Widgets.Insert (Address, Ada.Strings.Fixed.Trim (Typed, Ada.Strings.Both) & "/");
+         return;
+      end if;
+      for K in A'Range loop
+         if A (K) = '/' then
+            Cut := K;
+         end if;
+      end loop;
+      declare
+         Folder : constant String := (if Cut <= A'First then "/" else A (A'First .. Cut - 1));
+         Part   : constant String := A (Cut + 1 .. A'Last);
+         S      : Search_Type;
+         D      : Directory_Entry_Type;
+      begin
+         if not Is_Folder (Folder) then
+            Prompt_Note := To_Unbounded_String ("No folder " & Simple_Name (Folder) & " there");
+            return;
+         end if;
+         Start_Search (S, Folder, "", [Directory => True, Ordinary_File => True, others => False]);
+         while More_Entries (S) loop
+            Get_Next_Entry (S, D);
+            declare
+               N      : constant String := Simple_Name (D);
+               Is_Dir : constant Boolean := Kind (D) = Directory;
+            begin
+               if N /= "." and then N /= ".."
+                 and then (N (N'First) /= '.' or else (Part /= "" and then Part (Part'First) = '.'))
+                 and then (Is_Dir or else Lector.Tree.Is_Markdown (N))
+                 and then N'Length >= Part'Length
+                 and then N (N'First .. N'First + Part'Length - 1) = Part
+               then
+                  Count := Count + 1;
+                  Dir := Is_Dir;
+                  if Count = 1 then
+                     Same := To_Unbounded_String (N);
+                  else
+                     declare
+                        Was : constant String := To_String (Same);
+                        L   : Natural := 0;
+                     begin
+                        while L < Was'Length and then L < N'Length
+                          and then Was (Was'First + L) = N (N'First + L)
+                        loop
+                           L := L + 1;
+                        end loop;
+                        --  Not inside a character: UTF-8 continuation bytes stay whole.
+                        while L > 0 and then L < N'Length
+                          and then Character'Pos (N (N'First + L)) in 16#80# .. 16#BF#
+                        loop
+                           L := L - 1;
+                        end loop;
+                        Same := To_Unbounded_String (Was (Was'First .. Was'First + L - 1));
+                     end;
+                  end if;
+                  if Count <= 8 then
+                     Append (Shown, (if Count > 1 then "   " else "") & N & (if Is_Dir then "/" else ""));
+                  end if;
+               end if;
+            end;
+         end loop;
+         End_Search (S);
+         if Count = 0 then
+            Prompt_Note := To_Unbounded_String
+              ("Nothing in " & Simple_Name (Folder) & " begins with " & (if Part = "" then "that" else Part));
+            return;
+         end if;
+         declare
+            More : constant String := To_String (Same) (Part'Length + 1 .. Length (Same));
+         begin
+            Address := (others => <>);
+            Fenestra.Widgets.Insert (Address, Typed & More & (if Count = 1 and then Dir then "/" else ""));
+         end;
+         if Count > 1 then
+            Prompt_Note := Shown & (if Count > 8 then "   and" & Natural'Image (Count - 8) & " more" else "");
+         end if;
+      end;
+   exception
+      when others =>
+         Prompt_Note := To_Unbounded_String ("That folder cannot be read");
+   end Complete;
+
+   --  Save as, to where Typed says. A file there already is replaced only
+   --  when Enter is pressed again for it; a missing folder is said, and
+   --  the question stays open with what was typed.
+   procedure Save_As (Typed : String) is
+      Full : constant String := Where_Of (Typed, Ada.Directories.Simple_Name (To_String (Path)));
+      Ok   : Boolean;
+      procedure Keep_Asking (Why : String) is
+      begin
+         Address := (others => <>);
+         Fenestra.Widgets.Insert (Address, Typed);
+         Prompt_Note := To_Unbounded_String (Why);
+      end Keep_Asking;
+   begin
+      if Ada.Strings.Fixed.Trim (Typed, Ada.Strings.Both) = "" then
+         Keep_Asking ("Where should it go? A folder, or a file's name");
+         return;
+      end if;
+      if Full = To_String (Path) then
+         Address_For := No_Address;
+         Save;
+         return;
+      end if;
+      declare
+         Folder : constant String := Ada.Directories.Containing_Directory (Full);
+      begin
+         if not Is_Folder (Folder) then
+            Keep_Asking ("No folder " & Ada.Directories.Simple_Name (Folder) & " there: not saved");
+            return;
+         end if;
+         if Ada.Directories.Exists (Full) and then To_String (Replace_Asked) /= Full then
+            Keep_Asking (Ada.Directories.Simple_Name (Full) & " is there already: Enter again replaces it");
+            Replace_Asked := To_Unbounded_String (Full);
+            return;
+         end if;
+         Address_For := No_Address;
+         Replace_Asked := Null_Unbounded_String;
+         Save_To (Full, Ok);
+         if Ok then
+            Path := To_Unbounded_String (Full);
+            Set_Folder (P, Folder & "/");
+            Lector.Tree.Load (Files, Folder);
+            Lector.Tree.Reveal (Files, Full);
+            Note_Is := To_Unbounded_String ("Saved as " & Ada.Directories.Simple_Name (Full) & " in " & Folder);
+         end if;
+      end;
+   exception
+      when E : others =>
+         Address_For := No_Address;
+         Note_Is := To_Unbounded_String ("Not saved" & Reason (E));
+   end Save_As;
+
+   --  A new, empty document named Name in the folder the files show (or
+   --  where a path says: "/...", "~/..."), made on the disk at once so it
+   --  is in the list. ".md" is added when the name has no extension of
+   --  Markdown's. A name already taken opens that document rather than
+   --  emptying it.
    procedure Make_New (Typed_Name : String) is
       package SIO renames Ada.Streams.Stream_IO;
       Trimmed : constant String := Ada.Strings.Fixed.Trim (Typed_Name, Ada.Strings.Both);
-      function Ends (S, Tail : String) return Boolean
-      is (S'Length >= Tail'Length and then S (S'Last - Tail'Length + 1 .. S'Last) = Tail);
-      Name : constant String :=
-        (if Ends (Trimmed, ".md") or else Ends (Trimmed, ".markdown") then Trimmed else Trimmed & ".md");
-      Full : constant String :=
-        (if Trimmed /= "" and then Trimmed (Trimmed'First) = '/' then Name
-         else Lector.Tree.Folder_Of (Files) & "/" & Name);
+      Full : constant String := (if Trimmed = "" then "" else Where_Of (Trimmed, ""));
       F : SIO.File_Type;
    begin
       if Trimmed = "" then
+         return;
+      elsif Full = "" then
+         Note_Is := To_Unbounded_String ("That is a folder: give the document a name, such as notes.md");
          return;
       end if;
       if Ada.Directories.Exists (Full) then
@@ -849,6 +1109,7 @@ procedure Scriptor.Main is
          when New_Item => Ask_New;
          when Open_Item => Show_The_Files;
          when Save_Item => Save;
+         when Save_As_Item => Ask_Save_As;
          when Files_Item =>
             Show_Files := not Show_Files;
             In_Files := Show_Files and then not Has_Document;
@@ -1193,19 +1454,28 @@ procedure Scriptor.Main is
             Ask   : constant String :=
               (case Address_For is
                   when Link_Address => "LINK TO", when Picture_Address => "PICTURE FROM",
-                  when others => "NEW DOCUMENT");
+                  when Save_As_Name => "SAVE AS", when others => "NEW DOCUMENT");
             Row   : constant Rect := (0, All_Of.Height - Bars, All_Of.Width, Bars);
             Lead  : constant Natural := Look.Bold.Width (Ask) + 3 * G;
+            Says  : constant String :=
+              (if Length (Prompt_Note) > 0 then To_String (Prompt_Note)
+               elsif Address_For = Save_As_Name
+               then "Enter: save it there   Tab: complete   Ctrl+Backspace: a folder up   Esc: no"
+               elsif Address_For /= New_Name then "Enter: put it in   Esc: no"
+               elsif Modified (B) then "Unsaved changes are lost: Ctrl+S keeps them   Enter: make it   Esc: no"
+               else "Enter: make it   Tab: complete   Esc: no");
+            --  The field gives way to what the bar says, down to a third of the width.
+            Room  : constant Integer := All_Of.Width - Look.Regular.Width (Says) - 4 * G - Lead;
+            Wide  : constant Natural :=
+              Natural'Max (1, Integer'Max (All_Of.Width / 3 - Lead, Integer'Min (All_Of.Width * 2 / 3 - Lead, Room)));
          begin
-            Bar (Look.all, C, Row, Ask,
-                 (if Address_For /= New_Name then "Enter: put it in   Esc: no"
-                  elsif Modified (B) then "Unsaved changes are lost: Ctrl+S keeps them   Enter: make it   Esc: no"
-                  else "Enter: make it   Esc: no"));
-            Field (Look.all, C, (Lead, Row.Y + 2, Natural'Max (1, All_Of.Width * 2 / 3 - Lead), Bars - 4),
+            Bar (Look.all, C, Row, Ask, Says);
+            Field (Look.all, C, (Lead, Row.Y + 2, Wide, Bars - 4),
                    Address, Focused => True,
                    Hint => (case Address_For is
                                when Link_Address => "an address: https://... or another document",
                                when Picture_Address => "where the picture is: a file or an address",
+                               when Save_As_Name => "a folder, or a file's name: ~/notes.md, /run/media/...",
                                when others => "its name, such as notes.md, in "
                                               & Ada.Directories.Simple_Name (Lector.Tree.Folder_Of (Files))));
          end;
@@ -1321,8 +1591,30 @@ procedure Scriptor.Main is
    --  A key while the address line is open (a link, a picture or a new
    --  file's name): edited there, and Enter does what it was opened for.
    procedure Address_Event (E : Event) is
+      Naming : constant Boolean := Address_For in New_Name | Save_As_Name;
    begin
-      if E.Kind = Typed then
+      if not (E.Kind = Key_Press and then E.Pressed = Enter) then
+         Prompt_Note := Null_Unbounded_String;
+         Replace_Asked := Null_Unbounded_String;
+      end if;
+      if E.Kind = Key_Press and then E.Pressed = Tab and then Naming then
+         Complete;
+      elsif E.Kind = Key_Press and then E.Pressed = Backspace and then E.Ctrl and then Naming then
+         --  The last part of a path at once: a name, or a folder and its "/".
+         declare
+            V    : constant String := To_String (Address.Value);
+            Last : Natural := V'Last;
+         begin
+            if Last >= V'First and then V (Last) = '/' then
+               Last := Last - 1;
+            end if;
+            while Last >= V'First and then V (Last) /= '/' loop
+               Last := Last - 1;
+            end loop;
+            Address := (others => <>);
+            Fenestra.Widgets.Insert (Address, V (V'First .. Last));
+         end;
+      elsif E.Kind = Typed then
          Fenestra.Widgets.Insert (Address, To_String (E.Text));
       elsif E.Ctrl and then E.Letter = 'v' then
          Fenestra.Widgets.Insert (Address, Clipboard);
@@ -1338,6 +1630,9 @@ procedure Scriptor.Main is
                   if Address_For = New_Name then
                      Address_For := No_Address;
                      Make_New (Where);
+                     return;
+                  elsif Address_For = Save_As_Name then
+                     Save_As (Where);
                      return;
                   elsif Where /= "" then
                      if Address_For = Link_Address then
@@ -1512,6 +1807,9 @@ procedure Scriptor.Main is
          Show_The_Files;
       elsif E.Ctrl and then E.Letter = 'n' then
          Ask_New;
+      elsif E.Ctrl and then E.Shift and then E.Letter = 's' then
+         Ask_Save_As;
+         Asked := Nothing_Waits;
       elsif E.Ctrl and then E.Letter = 's' then
          Save;
          Asked := Nothing_Waits;
@@ -1698,7 +1996,7 @@ procedure Scriptor.Main is
 
    --  "--keys" for a test, done before a --shot: words for what the user
    --  does. Keys: enter tab esc left right up down home end pgup pgdn bksp
-   --  del, each also as shift+KEY and ctrl+KEY; ctrl+LETTER; "type:TEXT"
+   --  del, each also as shift+KEY and ctrl+KEY; ctrl+LETTER, ctrl+shift+LETTER; "type:TEXT"
    --  types TEXT with _ for a space; "click:X,Y" and "drag:X,Y" (to there,
    --  the button held, then let go); "item:LABEL" an item of the open
    --  menu, "alt+LETTER".
@@ -1819,6 +2117,8 @@ procedure Scriptor.Main is
                   Handle ((Kind => Button_Down, X => Pointer_X, Y => Pointer_Y), Leave);
                   Handle ((Kind => Pointer_Moved, X => X, Y => Y), Leave);
                   Handle ((Kind => Button_Up, X => X, Y => Y), Leave);
+               elsif W'Length = 12 and then W (W'First .. W'First + 10) = "ctrl+shift+" then
+                  Handle (Key (Other, W (W'Last), Ctrl => True, Shift => True), Leave);
                elsif W'Length = 6 and then W (W'First .. W'First + 4) = "ctrl+" then
                   Handle (Key (Other, W (W'Last), Ctrl => True), Leave);
                elsif W'Length > 5 and then W (W'First .. W'First + 4) = "ctrl+"
