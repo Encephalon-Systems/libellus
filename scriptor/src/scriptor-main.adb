@@ -1282,33 +1282,30 @@ procedure Scriptor.Main is
    function On_Column (X : Integer) return Integer
    is (Integer'Max (0, Integer'Min (Page_Area.Width - 1, X - Page_Area.X)));
 
-   procedure Handle (E : Event; Leave : in out Boolean) is
-      Editing : constant Boolean := not In_Files and then Length (Path) > 0;
+   --  The question whether web pictures may be fetched, while it is shown:
+   --  it takes every event.
+   procedure Web_Box_Event (E : Event; Leave : in out Boolean) is
+      Said : Lector.Asking.Answer;
    begin
-      if E.Kind = Pointer_Moved then
-         Pointer_X := E.X;   --  also while a menu is open: for the pointer's look
-         Pointer_Y := E.Y;
-      end if;
-      if Web_Box.Open then
-         declare
-            Said : Lector.Asking.Answer;
-         begin
-            Lector.Asking.Handle (Web_Box, E, Said);
-            case Said is
-               when Lector.Asking.Yes =>
-                  Lector.Pictures.Allow_Web (True);
-                  Web_Answered := True;
-                  Forget_Layout (P);
-               when Lector.Asking.No =>
-                  Web_Answered := True;
-               when Lector.Asking.None =>
-                  if E.Kind = Close then
-                     Quit (Leave);
-                  end if;
-            end case;
-         end;
-         return;
-      end if;
+      Lector.Asking.Handle (Web_Box, E, Said);
+      case Said is
+         when Lector.Asking.Yes =>
+            Lector.Pictures.Allow_Web (True);
+            Web_Answered := True;
+            Forget_Layout (P);
+         when Lector.Asking.No =>
+            Web_Answered := True;
+         when Lector.Asking.None =>
+            if E.Kind = Close then
+               Quit (Leave);
+            end if;
+      end case;
+   end Web_Box_Event;
+
+   --  A key or a click clears the note, and the question waiting, unless it
+   --  answers it (Esc to leave, Enter to open).
+   procedure Forget_Question (E : Event) is
+   begin
       if E.Kind in Key_Press | Typed | Button_Down then
          Note_Is := Null_Unbounded_String;
          if Asked /= Nothing_Waits
@@ -1319,177 +1316,355 @@ procedure Scriptor.Main is
             Asked := Nothing_Waits;
          end if;
       end if;
-      if Address_For /= No_Address and then E.Kind in Key_Press | Typed then
-         if E.Kind = Typed then
-            Fenestra.Widgets.Insert (Address, To_String (E.Text));
-         elsif E.Ctrl and then E.Letter = 'v' then
-            Fenestra.Widgets.Insert (Address, Clipboard);
-         elsif E.Ctrl and then E.Letter = 's' and then Address_For = New_Name then
-            Save;
+   end Forget_Question;
+
+   --  A key while the address line is open (a link, a picture or a new
+   --  file's name): edited there, and Enter does what it was opened for.
+   procedure Address_Event (E : Event) is
+   begin
+      if E.Kind = Typed then
+         Fenestra.Widgets.Insert (Address, To_String (E.Text));
+      elsif E.Ctrl and then E.Letter = 'v' then
+         Fenestra.Widgets.Insert (Address, Clipboard);
+      elsif E.Ctrl and then E.Letter = 's' and then Address_For = New_Name then
+         Save;
+      else
+         case E.Pressed is
+            when Escape => Address_For := No_Address;
+            when Enter =>
+               declare
+                  Where : constant String := Fenestra.Widgets.Take (Address);
+               begin
+                  if Address_For = New_Name then
+                     Address_For := No_Address;
+                     Make_New (Where);
+                     return;
+                  elsif Where /= "" then
+                     if Address_For = Link_Address then
+                        Insert_Link (B, Where);
+                     else
+                        Insert_Picture (B, Where);
+                     end if;
+                     Edited;
+                  end if;
+                  Address_For := No_Address;
+               end;
+            when Backspace => Fenestra.Widgets.Backspace (Address);
+            when Delete => Fenestra.Widgets.Delete (Address);
+            when Left => Fenestra.Widgets.Move_Left (Address);
+            when Right => Fenestra.Widgets.Move_Right (Address);
+            when Home => Fenestra.Widgets.Home (Address);
+            when End_Key => Fenestra.Widgets.End_Of_Line (Address);
+            when others => null;
+         end case;
+      end if;
+   end Address_Event;
+
+   --  An event while a menu is open. Done when the menu took it; otherwise
+   --  the menu may close, and the event goes on as usual.
+   procedure Menu_Event (E : Event; Leave : in out Boolean; Done : out Boolean) is
+   begin
+      Done := False;
+      case E.Kind is
+         when Pointer_Moved =>
+            for I in Item loop
+               if Contains (Menu_Area, E.X, E.Y) and then Contains (Items (I), E.X, E.Y) and then Usable (I)
+                 and then In_Menu (I, Menu)
+               then
+                  Lit := I;
+               end if;
+            end loop;
+         when Button_Down =>
+            if Contains (Menu_Area, E.X, E.Y) then
+               Item_Held := True;
+               Done := True; return;
+            elsif not (for some A in Action => Contains (Buttons (A), E.X, E.Y)) then
+               Menu_Open := False;   --  a click away closes it, and does nothing else
+               Done := True; return;
+            elsif not Contains (Buttons (Menu), E.X, E.Y) then
+               Menu_Open := False;   --  another button: it does what it does
+            end if;
+         when Button_Up =>
+            if Item_Held then
+               Item_Held := False;
+               for I in Item loop
+                  if Contains (Menu_Area, E.X, E.Y) and then Contains (Items (I), E.X, E.Y)
+                    and then In_Menu (I, Menu)
+                  then
+                     Choose_Item (I, Leave);
+                  end if;
+               end loop;
+               Done := True; return;
+            end if;
+         when Key_Press =>
+            if not E.Ctrl then
+               case E.Pressed is
+                  when Up => Move_Lit (-1); Done := True; return;
+                  when Down => Move_Lit (1); Done := True; return;
+                  when Enter => Choose_Item (Lit, Leave); Done := True; return;
+                  when Escape => Menu_Open := False; Done := True; return;
+                  when Left | Right =>
+                     declare
+                        Next : Menu_Button := Beside (Menu, (if E.Pressed = Right then 1 else -1));
+                     begin
+                        for Tries in Menus'Range loop   --  no document: only File
+                           exit when State (Next) /= Disabled;
+                           Next := Beside (Next, (if E.Pressed = Right then 1 else -1));
+                        end loop;
+                        if State (Next) /= Disabled then
+                           Open_Menu (Next);
+                        end if;
+                     end;
+                     Done := True; return;
+                  when others => null;
+               end case;
+            end if;
+            Menu_Open := False;   --  any other key closes it and is done as usual
+         when Typed => Done := True; return;    --  nothing is typed under an open menu
+         when Wheel => Menu_Open := False;
+         when others => null;
+      end case;
+   end Menu_Event;
+
+   --  The pointer moved: a selection follows it while the button is held.
+   procedure Pointer_Event (E : Event) is
+   begin
+      Pointer_X := E.X;
+      Pointer_Y := E.Y;
+      if Page_Drag and then Page_Area.Width > 0 then
+         Page_Go (On_Column (E.X), E.Y - Page_Area.Y + Scroll, Extend => True);
+         Edited;
+      end if;
+      if Dragging and then Edit_Area.Width > 0 then
+         declare
+            Row : constant Integer := (E.Y - Edit_Area.Y) / Mono.Line_Height;
+            N   : constant Positive :=
+              Positive'Max (1, Positive'Min (Line_Count (B), Top_Line + Integer'Max (0, Row)));
+         begin
+            Place (B, Position_At (N, E.X - Edit_Area.X - Gutter + Left_Px), Extend => True);
+            Edited;
+         end;
+      end if;
+   end Pointer_Event;
+
+   --  A button pressed: on a toolbar button (done when let go over it),
+   --  in the files, on the page (a checkbox ticks) or in the Markdown.
+   procedure Button_Down_Event (E : Event) is
+   begin
+      for A in Action loop
+         if Contains (Buttons (A), E.X, E.Y) then
+            Held := A;
+            Holding := True;
+            return;   --  done when the button is let go over it
+         end if;
+      end loop;
+      if Files_Area.Width > 0 and then Contains (Files_Area, E.X, E.Y) then
+         In_Files := True;
+         declare
+            I : constant Natural := Lector.Tree.Row_At (Files, Look (P).all, Files_Area, E.X, E.Y);
+         begin
+            if I > 0 then
+               Choose (I);
+            end if;
+         end;
+      elsif Desk_Area.Width > 0 and then Contains (Desk_Area, E.X, E.Y) then
+         In_Files := False;
+         On_Page := True;
+         Goal_X := -1;
+         declare
+            First, Last   : Natural;
+            Checked, Tick : Boolean;
+         begin
+            Ensure_Layout;
+            Checkbox_At (P, On_Column (E.X), E.Y - Page_Area.Y + Scroll, First, Last, Checked, Tick);
+            if Tick then
+               --  A checkbox is ticked or not by writing its tag again: one edit, undone as one.
+               Place (B, First - 1);
+               Place (B, Last, Extend => True);
+               Insert (B, (if Checked then "<input type=""checkbox"" disabled>"
+                           else "<input type=""checkbox"" checked disabled>"));
+            else
+               Page_Go (On_Column (E.X), E.Y - Page_Area.Y + Scroll, Extend => False);
+               Page_Drag := True;
+            end if;
+         end;
+         Edited;
+      elsif Edit_Area.Width > 0 and then Contains (Edit_Area, E.X, E.Y) then
+         In_Files := False;
+         On_Page := False;
+         declare
+            N : constant Positive :=
+              Positive'Min (Line_Count (B), Top_Line + (E.Y - Edit_Area.Y) / Mono.Line_Height);
+         begin
+            Place (B, Position_At (N, E.X - Edit_Area.X - Gutter + Left_Px));
+            Dragging := True;
+            Edited;
+         end;
+      end if;
+   end Button_Down_Event;
+
+   --  A key pressed in the document: the menus' keys, moving and editing.
+   procedure Key_Event (E : Event; Editing : Boolean; Leave : in out Boolean) is
+   begin
+      if E.Alt and then E.Letter = 'f' then
+         Open_Menu (File_Button);
+      elsif E.Ctrl and then E.Letter = 'o' then
+         Show_The_Files;
+      elsif E.Ctrl and then E.Letter = 'n' then
+         Ask_New;
+      elsif E.Ctrl and then E.Letter = 's' then
+         Save;
+         Asked := Nothing_Waits;
+      elsif E.Pressed = Escape then
+         if In_Files and then Length (Path) > 0 then
+            In_Files := False;
+         else
+            Quit (Leave);
+         end if;
+      elsif In_Files then
+         case E.Pressed is
+            when Up        => Lector.Tree.Move (Files, -1);
+            when Down      => Lector.Tree.Move (Files, 1);
+            when Page_Up   => Lector.Tree.Move (Files, -10);
+            when Page_Down => Lector.Tree.Move (Files, 10);
+            when Home      => Lector.Tree.Move (Files, Integer'First / 2);
+            when End_Key   => Lector.Tree.Move (Files, Integer'Last / 2);
+            when Enter | Right =>
+               if Files.Cursor > 0
+                 and then (E.Pressed = Enter
+                           or else Files.Rows (Files.Cursor).Kind /= Lector.Tree.Folder_Row
+                           or else not Files.Rows (Files.Cursor).Open)
+               then
+                  Choose (Files.Cursor);
+               end if;
+            when Left | Backspace => Lector.Tree.Left (Files);
+            when Tab => In_Files := Length (Path) = 0;
+            when others => null;
+         end case;
+      elsif Editing then
+         if E.Ctrl then
+            case E.Letter is
+               when 'a' => Select_All (B);
+               when 'c' =>
+                  if Has_Selection (B) then
+                     Set_Clipboard (Selected (B));
+                  end if;
+               when 'x' =>
+                  if Has_Selection (B) then
+                     Set_Clipboard (Selected (B));
+                     Cut (B);
+                  end if;
+               when 'v' => Insert (B, Clipboard);
+               when 'z' =>
+                  if E.Shift then
+                     Redo (B);
+                  else
+                     Undo (B);
+                  end if;
+               when 'y' => Redo (B);
+               when 'b' => Toggle_Inline (B, Strong);
+               when 'i' => Toggle_Inline (B, Emphasis);
+               when 'e' => Toggle_Inline (B, Code);
+               when 'k' => Act (Link_Button);
+               when 'u' => Toggle_Tag (B, Underline);
+               when others =>
+                  case E.Pressed is
+                     when Home => Text_Start (B, E.Shift);
+                     when End_Key => Text_End (B, E.Shift);
+                     when Left => Line_Start (B, E.Shift);
+                     when Right => Line_End (B, E.Shift);
+                     when others => null;
+                  end case;
+            end case;
+         elsif On_Page then
+            if E.Pressed not in Up | Down | Page_Up | Page_Down then
+               Goal_X := -1;
+            end if;
+            declare
+               X, Y : Integer;
+               H    : Natural;
+            begin
+               case E.Pressed is
+                  when Left      => Page_Step (Forward => False, Extend => E.Shift);
+                  when Right     => Page_Step (Forward => True, Extend => E.Shift);
+                  when Up        => Page_Vertical (-1, E.Shift);
+                  when Down      => Page_Vertical (1, E.Shift);
+                  when Page_Up   => Page_Vertical (-Natural'Max (1, Page_Shown * 9 / 10), E.Shift);
+                  when Page_Down => Page_Vertical (Natural'Max (1, Page_Shown * 9 / 10), E.Shift);
+                  when Home | End_Key =>
+                     Page_Caret (X, Y, H);
+                     Page_Go ((if E.Pressed = Home then 0 else 100_000), Y + H / 2, E.Shift);
+                  when Backspace => Page_Backspace;
+                  when Delete    => Page_Delete;
+                  when Enter     => Page_Enter (B);
+                  --  On an item, Tab nests it and Shift+Tab takes it up a level.
+                  when Tab       =>
+                     if E.Shift then
+                        Outdent_Item (B);
+                     elsif Can_Indent (B) then
+                        Indent_Item (B);
+                     elsif not (In_List (B, Bullets) or else In_List (B, Numbers)) then
+                        Insert (B, [1 => ASCII.HT]);
+                     end if;
+                  when others    => null;
+               end case;
+            end;
          else
             case E.Pressed is
-               when Escape => Address_For := No_Address;
-               when Enter =>
-                  declare
-                     Where : constant String := Fenestra.Widgets.Take (Address);
-                  begin
-                     if Address_For = New_Name then
-                        Address_For := No_Address;
-                        Make_New (Where);
-                        return;
-                     elsif Where /= "" then
-                        if Address_For = Link_Address then
-                           Insert_Link (B, Where);
-                        else
-                           Insert_Picture (B, Where);
-                        end if;
-                        Edited;
-                     end if;
-                     Address_For := No_Address;
-                  end;
-               when Backspace => Fenestra.Widgets.Backspace (Address);
-               when Delete => Fenestra.Widgets.Delete (Address);
-               when Left => Fenestra.Widgets.Move_Left (Address);
-               when Right => Fenestra.Widgets.Move_Right (Address);
-               when Home => Fenestra.Widgets.Home (Address);
-               when End_Key => Fenestra.Widgets.End_Of_Line (Address);
-               when others => null;
+               when Left      => Left (B, E.Shift);
+               when Right     => Right (B, E.Shift);
+               when Up        => Up (B, 1, E.Shift);
+               when Down      => Down (B, 1, E.Shift);
+               when Page_Up   => Up (B, Positive'Max (1, Rows_Shown - 1), E.Shift);
+               when Page_Down => Down (B, Positive'Max (1, Rows_Shown - 1), E.Shift);
+               when Home      => Line_Start (B, E.Shift);
+               when End_Key   => Line_End (B, E.Shift);
+               when Backspace => Backspace (B);
+               when Delete    => Delete (B);
+               when Enter     => Insert (B, [1 => ASCII.LF]);
+               when Tab       => Insert (B, [1 => ASCII.HT]);
+               when others    => null;
             end case;
          end if;
+         Edited;
+      end if;
+   end Key_Event;
+
+   --  One event, through the layers that may take it first: the web
+   --  question, the address line, an open menu; then the document.
+   procedure Handle (E : Event; Leave : in out Boolean) is
+      Editing : constant Boolean := not In_Files and then Length (Path) > 0;
+   begin
+      if E.Kind = Pointer_Moved then
+         Pointer_X := E.X;   --  also while a menu is open: for the pointer's look
+         Pointer_Y := E.Y;
+      end if;
+      if Web_Box.Open then
+         Web_Box_Event (E, Leave);
+         return;
+      end if;
+      Forget_Question (E);
+      if Address_For /= No_Address and then E.Kind in Key_Press | Typed then
+         Address_Event (E);
          return;
       end if;
       if Menu_Open then
-         case E.Kind is
-            when Pointer_Moved =>
-               for I in Item loop
-                  if Contains (Menu_Area, E.X, E.Y) and then Contains (Items (I), E.X, E.Y) and then Usable (I)
-                    and then In_Menu (I, Menu)
-                  then
-                     Lit := I;
-                  end if;
-               end loop;
-            when Button_Down =>
-               if Contains (Menu_Area, E.X, E.Y) then
-                  Item_Held := True;
-                  return;
-               elsif not (for some A in Action => Contains (Buttons (A), E.X, E.Y)) then
-                  Menu_Open := False;   --  a click away closes it, and does nothing else
-                  return;
-               elsif not Contains (Buttons (Menu), E.X, E.Y) then
-                  Menu_Open := False;   --  another button: it does what it does
-               end if;
-            when Button_Up =>
-               if Item_Held then
-                  Item_Held := False;
-                  for I in Item loop
-                     if Contains (Menu_Area, E.X, E.Y) and then Contains (Items (I), E.X, E.Y)
-                       and then In_Menu (I, Menu)
-                     then
-                        Choose_Item (I, Leave);
-                     end if;
-                  end loop;
-                  return;
-               end if;
-            when Key_Press =>
-               if not E.Ctrl then
-                  case E.Pressed is
-                     when Up => Move_Lit (-1); return;
-                     when Down => Move_Lit (1); return;
-                     when Enter => Choose_Item (Lit, Leave); return;
-                     when Escape => Menu_Open := False; return;
-                     when Left | Right =>
-                        declare
-                           Next : Menu_Button := Beside (Menu, (if E.Pressed = Right then 1 else -1));
-                        begin
-                           for Tries in Menus'Range loop   --  no document: only File
-                              exit when State (Next) /= Disabled;
-                              Next := Beside (Next, (if E.Pressed = Right then 1 else -1));
-                           end loop;
-                           if State (Next) /= Disabled then
-                              Open_Menu (Next);
-                           end if;
-                        end;
-                        return;
-                     when others => null;
-                  end case;
-               end if;
-               Menu_Open := False;   --  any other key closes it and is done as usual
-            when Typed => return;    --  nothing is typed under an open menu
-            when Wheel => Menu_Open := False;
-            when others => null;
-         end case;
+         declare
+            Done : Boolean;
+         begin
+            Menu_Event (E, Leave, Done);
+            if Done then
+               return;
+            end if;
+         end;
       end if;
       case E.Kind is
          when Close =>
             Leave := True;   --  the window manager's close: the user chose it
          when Pointer_Moved =>
-            Pointer_X := E.X;
-            Pointer_Y := E.Y;
-            if Page_Drag and then Page_Area.Width > 0 then
-               Page_Go (On_Column (E.X), E.Y - Page_Area.Y + Scroll, Extend => True);
-               Edited;
-            end if;
-            if Dragging and then Edit_Area.Width > 0 then
-               declare
-                  Row : constant Integer := (E.Y - Edit_Area.Y) / Mono.Line_Height;
-                  N   : constant Positive :=
-                    Positive'Max (1, Positive'Min (Line_Count (B), Top_Line + Integer'Max (0, Row)));
-               begin
-                  Place (B, Position_At (N, E.X - Edit_Area.X - Gutter + Left_Px), Extend => True);
-                  Edited;
-               end;
-            end if;
+            Pointer_Event (E);
          when Button_Down =>
-            for A in Action loop
-               if Contains (Buttons (A), E.X, E.Y) then
-                  Held := A;
-                  Holding := True;
-                  return;   --  done when the button is let go over it
-               end if;
-            end loop;
-            if Files_Area.Width > 0 and then Contains (Files_Area, E.X, E.Y) then
-               In_Files := True;
-               declare
-                  I : constant Natural := Lector.Tree.Row_At (Files, Look (P).all, Files_Area, E.X, E.Y);
-               begin
-                  if I > 0 then
-                     Choose (I);
-                  end if;
-               end;
-            elsif Desk_Area.Width > 0 and then Contains (Desk_Area, E.X, E.Y) then
-               In_Files := False;
-               On_Page := True;
-               Goal_X := -1;
-               declare
-                  First, Last   : Natural;
-                  Checked, Tick : Boolean;
-               begin
-                  Ensure_Layout;
-                  Checkbox_At (P, On_Column (E.X), E.Y - Page_Area.Y + Scroll, First, Last, Checked, Tick);
-                  if Tick then
-                     --  A checkbox is ticked or not by writing its tag again: one edit, undone as one.
-                     Place (B, First - 1);
-                     Place (B, Last, Extend => True);
-                     Insert (B, (if Checked then "<input type=""checkbox"" disabled>"
-                                 else "<input type=""checkbox"" checked disabled>"));
-                  else
-                     Page_Go (On_Column (E.X), E.Y - Page_Area.Y + Scroll, Extend => False);
-                     Page_Drag := True;
-                  end if;
-               end;
-               Edited;
-            elsif Edit_Area.Width > 0 and then Contains (Edit_Area, E.X, E.Y) then
-               In_Files := False;
-               On_Page := False;
-               declare
-                  N : constant Positive :=
-                    Positive'Min (Line_Count (B), Top_Line + (E.Y - Edit_Area.Y) / Mono.Line_Height);
-               begin
-                  Place (B, Position_At (N, E.X - Edit_Area.X - Gutter + Left_Px));
-                  Dragging := True;
-                  Edited;
-               end;
-            end if;
+            Button_Down_Event (E);
          when Button_Up =>
             Dragging := False;
             Page_Drag := False;
@@ -1516,128 +1691,7 @@ procedure Scriptor.Main is
                Edited;
             end if;
          when Key_Press =>
-            if E.Alt and then E.Letter = 'f' then
-               Open_Menu (File_Button);
-            elsif E.Ctrl and then E.Letter = 'o' then
-               Show_The_Files;
-            elsif E.Ctrl and then E.Letter = 'n' then
-               Ask_New;
-            elsif E.Ctrl and then E.Letter = 's' then
-               Save;
-               Asked := Nothing_Waits;
-            elsif E.Pressed = Escape then
-               if In_Files and then Length (Path) > 0 then
-                  In_Files := False;
-               else
-                  Quit (Leave);
-               end if;
-            elsif In_Files then
-               case E.Pressed is
-                  when Up        => Lector.Tree.Move (Files, -1);
-                  when Down      => Lector.Tree.Move (Files, 1);
-                  when Page_Up   => Lector.Tree.Move (Files, -10);
-                  when Page_Down => Lector.Tree.Move (Files, 10);
-                  when Home      => Lector.Tree.Move (Files, Integer'First / 2);
-                  when End_Key   => Lector.Tree.Move (Files, Integer'Last / 2);
-                  when Enter | Right =>
-                     if Files.Cursor > 0
-                       and then (E.Pressed = Enter
-                                 or else Files.Rows (Files.Cursor).Kind /= Lector.Tree.Folder_Row
-                                 or else not Files.Rows (Files.Cursor).Open)
-                     then
-                        Choose (Files.Cursor);
-                     end if;
-                  when Left | Backspace => Lector.Tree.Left (Files);
-                  when Tab => In_Files := Length (Path) = 0;
-                  when others => null;
-               end case;
-            elsif Editing then
-               if E.Ctrl then
-                  case E.Letter is
-                     when 'a' => Select_All (B);
-                     when 'c' =>
-                        if Has_Selection (B) then
-                           Set_Clipboard (Selected (B));
-                        end if;
-                     when 'x' =>
-                        if Has_Selection (B) then
-                           Set_Clipboard (Selected (B));
-                           Cut (B);
-                        end if;
-                     when 'v' => Insert (B, Clipboard);
-                     when 'z' =>
-                        if E.Shift then
-                           Redo (B);
-                        else
-                           Undo (B);
-                        end if;
-                     when 'y' => Redo (B);
-                     when 'b' => Toggle_Inline (B, Strong);
-                     when 'i' => Toggle_Inline (B, Emphasis);
-                     when 'e' => Toggle_Inline (B, Code);
-                     when 'k' => Act (Link_Button);
-                     when 'u' => Toggle_Tag (B, Underline);
-                     when others =>
-                        case E.Pressed is
-                           when Home => Text_Start (B, E.Shift);
-                           when End_Key => Text_End (B, E.Shift);
-                           when Left => Line_Start (B, E.Shift);
-                           when Right => Line_End (B, E.Shift);
-                           when others => null;
-                        end case;
-                  end case;
-               elsif On_Page then
-                  if E.Pressed not in Up | Down | Page_Up | Page_Down then
-                     Goal_X := -1;
-                  end if;
-                  declare
-                     X, Y : Integer;
-                     H    : Natural;
-                  begin
-                     case E.Pressed is
-                        when Left      => Page_Step (Forward => False, Extend => E.Shift);
-                        when Right     => Page_Step (Forward => True, Extend => E.Shift);
-                        when Up        => Page_Vertical (-1, E.Shift);
-                        when Down      => Page_Vertical (1, E.Shift);
-                        when Page_Up   => Page_Vertical (-Natural'Max (1, Page_Shown * 9 / 10), E.Shift);
-                        when Page_Down => Page_Vertical (Natural'Max (1, Page_Shown * 9 / 10), E.Shift);
-                        when Home | End_Key =>
-                           Page_Caret (X, Y, H);
-                           Page_Go ((if E.Pressed = Home then 0 else 100_000), Y + H / 2, E.Shift);
-                        when Backspace => Page_Backspace;
-                        when Delete    => Page_Delete;
-                        when Enter     => Page_Enter (B);
-                        --  On an item, Tab nests it and Shift+Tab takes it up a level.
-                        when Tab       =>
-                           if E.Shift then
-                              Outdent_Item (B);
-                           elsif Can_Indent (B) then
-                              Indent_Item (B);
-                           elsif not (In_List (B, Bullets) or else In_List (B, Numbers)) then
-                              Insert (B, [1 => ASCII.HT]);
-                           end if;
-                        when others    => null;
-                     end case;
-                  end;
-               else
-                  case E.Pressed is
-                     when Left      => Left (B, E.Shift);
-                     when Right     => Right (B, E.Shift);
-                     when Up        => Up (B, 1, E.Shift);
-                     when Down      => Down (B, 1, E.Shift);
-                     when Page_Up   => Up (B, Positive'Max (1, Rows_Shown - 1), E.Shift);
-                     when Page_Down => Down (B, Positive'Max (1, Rows_Shown - 1), E.Shift);
-                     when Home      => Line_Start (B, E.Shift);
-                     when End_Key   => Line_End (B, E.Shift);
-                     when Backspace => Backspace (B);
-                     when Delete    => Delete (B);
-                     when Enter     => Insert (B, [1 => ASCII.LF]);
-                     when Tab       => Insert (B, [1 => ASCII.HT]);
-                     when others    => null;
-                  end case;
-               end if;
-               Edited;
-            end if;
+            Key_Event (E, Editing, Leave);
          when others => null;
       end case;
    end Handle;
