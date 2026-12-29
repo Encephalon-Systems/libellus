@@ -503,6 +503,48 @@ package body Lector.Pages is
                              else 0));
          end Look;
 
+         --  An href with its character references read, as a browser reads them
+         --  ("&amp;" is "&").
+         function Href_Read (Raw : String) return String is
+            Plain : String (1 .. 4 * Raw'Length + 4) := [others => ' '];
+            Used  : Natural := 0;
+            I     : Positive := Raw'First;
+         begin
+            while I <= Raw'Last loop
+               declare
+                  Semi     : Natural := 0;
+                  One, Two : Libellus.Code_Point := 0;
+                  Found    : Boolean := False;
+               begin
+                  if Raw (I) = '&' then
+                     for K in I + 2 .. Natural'Min (Raw'Last, I + 32) loop
+                        if Raw (K) = ';' then
+                           Semi := K;
+                           exit;
+                        end if;
+                     end loop;
+                     if Semi > 0 then
+                        Libellus.Entities.Lookup (Raw (I + 1 .. Semi - 1), One, Two, Found);
+                     end if;
+                  end if;
+                  if Found then
+                     declare
+                        U : constant String := To_UTF8 (One) & (if Two /= 0 then To_UTF8 (Two) else "");
+                     begin
+                        Plain (Used + 1 .. Used + U'Length) := U;
+                        Used := Used + U'Length;
+                     end;
+                     I := Semi + 1;
+                  else
+                     Used := Used + 1;
+                     Plain (Used) := Raw (I);
+                     I := I + 1;
+                  end if;
+               end;
+            end loop;
+            return Plain (1 .. Used);
+         end Href_Read;
+
          --  One of the tags Libellus.Markup knows, at Tag (Tag'First), in the
          --  source of the text at T: open or close what it means, or draw
          --  it. Handled is False for any other HTML, which is shown as text.
@@ -558,48 +600,8 @@ package body Lector.Pages is
                      end if;
                   else
                      if Link = 0 then
-                        declare
-                           Raw   : String renames Tag (M.Href_First .. M.Href_Last);
-                           Plain : String (1 .. 4 * Raw'Length + 4) := [others => ' '];
-                           Used  : Natural := 0;
-                           I     : Positive := Raw'First;
-                        begin
-                           --  The href's character references read, as a browser reads them.
-                           while I <= Raw'Last loop
-                              declare
-                                 Semi     : Natural := 0;
-                                 One, Two : Libellus.Code_Point := 0;
-                                 Found    : Boolean := False;
-                              begin
-                                 if Raw (I) = '&' then
-                                    for K in I + 2 .. Natural'Min (Raw'Last, I + 32) loop
-                                       if Raw (K) = ';' then
-                                          Semi := K;
-                                          exit;
-                                       end if;
-                                    end loop;
-                                    if Semi > 0 then
-                                       Libellus.Entities.Lookup (Raw (I + 1 .. Semi - 1), One, Two, Found);
-                                    end if;
-                                 end if;
-                                 if Found then
-                                    declare
-                                       U : constant String := To_UTF8 (One) & (if Two /= 0 then To_UTF8 (Two) else "");
-                                    begin
-                                       Plain (Used + 1 .. Used + U'Length) := U;
-                                       Used := Used + U'Length;
-                                    end;
-                                    I := Semi + 1;
-                                 else
-                                    Used := Used + 1;
-                                    Plain (Used) := Raw (I);
-                                    I := I + 1;
-                                 end if;
-                              end;
-                           end loop;
-                           P.Links.Append (To_Unbounded_String (Plain (1 .. Used)));
-                           Link := P.Links.Last_Index;
-                        end;
+                        P.Links.Append (To_Unbounded_String (Href_Read (Tag (M.Href_First .. M.Href_Last))));
+                        Link := P.Links.Last_Index;
                      end if;
                      Tag_Link := Tag_Link + 1;
                   end if;
