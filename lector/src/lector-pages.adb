@@ -797,31 +797,75 @@ package body Lector.Pages is
                Sum       : Natural := 0;
                Table_W   : Natural;
                Top       : constant Natural := Y;
-               K         : Positive := 1;
-            begin
-               --  What each cell would take on one line: laid out, measured, taken away.
-               for C in 1 .. Count loop
-                  declare
-                     Items_Were   : constant Ada.Containers.Count_Type := P.Items.Length;
-                     Sources_Were : constant Ada.Containers.Count_Type := P.Sources.Length;
-                     Links_Were   : constant Ada.Containers.Count_Type := P.Links.Length;
-                     Boxes_Were   : constant Ada.Containers.Count_Type := P.Checkboxes.Length;
-                     Y_Was        : constant Natural := Y;
-                     Widest       : Natural := 0;
-                  begin
+               K         : Positive := 1;   --  the next cell to lay out, in row order
+
+               --  What cell C would take on one line: laid out, measured, and taken
+               --  away again.
+               function One_Line_Width (C : Positive) return Natural is
+                  Items_Were   : constant Ada.Containers.Count_Type := P.Items.Length;
+                  Sources_Were : constant Ada.Containers.Count_Type := P.Sources.Length;
+                  Links_Were   : constant Ada.Containers.Count_Type := P.Links.Length;
+                  Boxes_Were   : constant Ada.Containers.Count_Type := P.Checkboxes.Length;
+                  Y_Was        : constant Natural := Y;
+                  Widest       : Natural := 0;
+               begin
+                  Direct := True;
+                  Flow (No_Node, Body_Size, Cells (C).Header, 0, 1_000_000, Cells (C).First, Cells (C).Last);
+                  Direct := False;
+                  for I in Natural (Items_Were) + 1 .. Natural (P.Items.Length) loop
+                     Widest := Natural'Max (Widest, P.Items (I).X + P.Items (I).W);
+                  end loop;
+                  P.Items.Set_Length (Items_Were);
+                  P.Sources.Set_Length (Sources_Were);
+                  P.Links.Set_Length (Links_Were);
+                  P.Checkboxes.Set_Length (Boxes_Were);
+                  Y := Y_Was;
+                  return Widest;
+               end One_Line_Width;
+
+               --  Row R: its cells side by side, as tall as the tallest, a header
+               --  row on a ground, ruled around, and kept whole on a sheet.
+               procedure Lay_Row (R : Positive) is
+                  Band_Top  : constant Natural := Y - Rule;   --  with the rule above it
+                  Row_Top   : constant Natural := Y;
+                  Bottom    : Natural := Row_Top + Line_Height (P, (Body_Size, Regular)) + 2 * Pad;
+                  Ground_At : constant Positive := Natural (P.Items.Length) + 1;
+               begin
+                  Add ((Kind => Fill_Rect, X => X, Y => Row_Top, W => Table_W, H => 0, Paint => Th.Ground,
+                        others => <>));
+                  while K <= Count and then Cells (K).Row = R loop
+                     Y := Row_Top + Pad;
                      Direct := True;
-                     Flow (No_Node, Body_Size, Cells (C).Header, 0, 1_000_000, Cells (C).First, Cells (C).Last);
+                     Flow (No_Node, Body_Size, Cells (K).Header, Col_X (Cells (K).Column) + Pad,
+                           Positive'Max (1, Col_W (Cells (K).Column)), Cells (K).First, Cells (K).Last);
                      Direct := False;
-                     for I in Natural (Items_Were) + 1 .. Natural (P.Items.Length) loop
-                        Widest := Natural'Max (Widest, P.Items (I).X + P.Items (I).W);
-                     end loop;
-                     P.Items.Set_Length (Items_Were);
-                     P.Sources.Set_Length (Sources_Were);
-                     P.Links.Set_Length (Links_Were);
-                     P.Checkboxes.Set_Length (Boxes_Were);
-                     Y := Y_Was;
-                     Natural_W (Cells (C).Column) := Natural'Max (Natural_W (Cells (C).Column), Widest);
-                  end;
+                     Bottom := Natural'Max (Bottom, Y + Pad);
+                     if Cells (K).Header then
+                        P.Items.Reference (Ground_At).H := 1;   --  a header row: on a ground
+                     end if;
+                     K := K + 1;
+                  end loop;
+                  if P.Items (Ground_At).H > 0 then
+                     P.Items.Reference (Ground_At).H := Bottom - Row_Top;
+                  end if;
+                  Y := Bottom;
+                  Add ((Kind => Fill_Rect, X => X, Y => Y, W => Table_W, H => Rule, Paint => Th.Line,
+                        others => <>));
+                  Y := Y + Rule;
+                  --  The row's column rules, and the row kept whole on a sheet.
+                  Add ((Kind => Fill_Rect, X => X, Y => Row_Top, W => Rule, H => Bottom - Row_Top,
+                        Paint => Th.Line, others => <>));
+                  for C in Widths'Range loop
+                     Add ((Kind => Fill_Rect, X => Col_X (C) + Col_W (C) + 2 * Pad, Y => Row_Top, W => Rule,
+                           H => Bottom - Row_Top, Paint => Th.Line, others => <>));
+                  end loop;
+                  Add ((Kind => Keep, X => X, Y => (if R = 1 then Top else Band_Top + Rule), W => Table_W,
+                        H => Y - (if R = 1 then Top else Band_Top + Rule), others => <>));
+               end Lay_Row;
+
+            begin
+               for C in 1 .. Count loop
+                  Natural_W (Cells (C).Column) := Natural'Max (Natural_W (Cells (C).Column), One_Line_Width (C));
                end loop;
                for C in Widths'Range loop
                   Sum := Sum + Natural_W (C);
@@ -839,43 +883,7 @@ package body Lector.Pages is
                Add ((Kind => Fill_Rect, X => X, Y => Top, W => Table_W, H => Rule, Paint => Th.Line, others => <>));
                Y := Top + Rule;
                for R in 1 .. Rows loop
-                  declare
-                     Band_Top  : constant Natural := Y - Rule;   --  with the rule above it
-                     Row_Top   : constant Natural := Y;
-                     Bottom    : Natural := Row_Top + Line_Height (P, (Body_Size, Regular)) + 2 * Pad;
-                     Ground_At : constant Positive := Natural (P.Items.Length) + 1;
-                  begin
-                     Add ((Kind => Fill_Rect, X => X, Y => Row_Top, W => Table_W, H => 0, Paint => Th.Ground,
-                           others => <>));
-                     while K <= Count and then Cells (K).Row = R loop
-                        Y := Row_Top + Pad;
-                        Direct := True;
-                        Flow (No_Node, Body_Size, Cells (K).Header, Col_X (Cells (K).Column) + Pad,
-                              Positive'Max (1, Col_W (Cells (K).Column)), Cells (K).First, Cells (K).Last);
-                        Direct := False;
-                        Bottom := Natural'Max (Bottom, Y + Pad);
-                        if Cells (K).Header then
-                           P.Items.Reference (Ground_At).H := 1;   --  a header row: on a ground
-                        end if;
-                        K := K + 1;
-                     end loop;
-                     if P.Items (Ground_At).H > 0 then
-                        P.Items.Reference (Ground_At).H := Bottom - Row_Top;
-                     end if;
-                     Y := Bottom;
-                     Add ((Kind => Fill_Rect, X => X, Y => Y, W => Table_W, H => Rule, Paint => Th.Line,
-                           others => <>));
-                     Y := Y + Rule;
-                     --  The row's column rules, and the row kept whole on a sheet.
-                     Add ((Kind => Fill_Rect, X => X, Y => Row_Top, W => Rule, H => Bottom - Row_Top,
-                           Paint => Th.Line, others => <>));
-                     for C in Widths'Range loop
-                        Add ((Kind => Fill_Rect, X => Col_X (C) + Col_W (C) + 2 * Pad, Y => Row_Top, W => Rule,
-                              H => Bottom - Row_Top, Paint => Th.Line, others => <>));
-                     end loop;
-                     Add ((Kind => Keep, X => X, Y => (if R = 1 then Top else Band_Top + Rule), W => Table_W,
-                           H => Y - (if R = 1 then Top else Band_Top + Rule), others => <>));
-                  end;
+                  Lay_Row (R);
                end loop;
                Y := Y + (if Tight then Gap / 3 else Gap);
             end;
