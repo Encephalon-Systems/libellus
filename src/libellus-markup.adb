@@ -155,6 +155,71 @@ package body Libellus.Markup with SPARK_Mode is
             Value_First : Positive := 1;
             Value_Last  : Natural := 0;
             Has_Value   : Boolean := False;
+
+            --  After the "=": the value, quoted ("..." or '...') or bare, into
+            --  Value_First .. Value_Last, J past it. Ok is False for a value
+            --  that never ends or is empty.
+            procedure Read_Value (Ok : out Boolean)
+            with Pre  => I in S'Range and then Last <= S'Last and then S'Last < Positive'Last   --  for the prover
+                         and then Attr_First > I and then J > Attr_First and then J <= Last and then S (J) = '='
+                         and then (if Href_Last >= Href_First then Href_First > I and then Href_Last < J),
+                 Post => (if Ok then J > Attr_First and then J <= Last and then Value_First > I
+                                     and then Value_Last < J
+                                     and then (if Href_Last >= Href_First
+                                               then Href_First > I and then Href_Last < J))
+            is
+            begin
+               Ok := True;
+               J := J + 1;
+               while J <= Last and then Is_Space (S (J)) loop
+                  pragma Loop_Invariant (J in Attr_First + 1 .. Last);
+                  pragma Loop_Invariant (if Href_Last >= Href_First then Href_First > I and then Href_Last < J);
+                  J := J + 1;
+               end loop;
+               if J > Last then
+                  Ok := False;
+                  return;
+               end if;
+               if S (J) in '"' | ''' then
+                  declare
+                     Quote : constant Character := S (J);
+                  begin
+                     J := J + 1;
+                     Value_First := J;
+                     while J <= Last and then S (J) /= Quote loop
+                        pragma Loop_Invariant (J in Value_First .. Last);
+                        pragma Loop_Invariant
+                          (if Href_Last >= Href_First then Href_First > I and then Href_Last < J);
+                        J := J + 1;
+                     end loop;
+                     if J > Last then
+                        Ok := False;
+                        return;
+                     end if;
+                     Value_Last := J - 1;
+                     if J >= Last then
+                        Ok := False;
+                        return;
+                     end if;
+                     J := J + 1;   --  past the quote
+                  end;
+               else
+                  Value_First := J;
+                  while J <= Last and then not Is_Space (S (J))
+                    and then S (J) not in '"' | ''' | '=' | '<' | '>' | '`'
+                  loop
+                     pragma Loop_Invariant (J in Value_First .. Last);
+                     pragma Loop_Invariant (if Href_Last >= Href_First then Href_First > I and then Href_Last < J);
+                     J := J + 1;
+                  end loop;
+                  if J = Value_First or else J > Last then
+                     Ok := False;
+                     return;
+                  end if;
+                  Value_Last := J - 1;
+               end if;
+            end Read_Value;
+
          begin
             while J <= Last and then (Is_Letter (S (J)) or else S (J) in '0' .. '9' | '-') loop
                pragma Loop_Invariant (J in Attr_First .. Last);
@@ -175,54 +240,15 @@ package body Libellus.Markup with SPARK_Mode is
             if S (J) = '=' then
                Spaced_After := False;
                Has_Value := True;
-               J := J + 1;
-               while J <= Last and then Is_Space (S (J)) loop
-                  pragma Loop_Invariant (J in Attr_First + 1 .. Last);
-                  pragma Loop_Invariant (if Href_Last >= Href_First then Href_First > I and then Href_Last < J);
-                  J := J + 1;
-               end loop;
-               if J > Last then
-                  Refuse;
-                  return;
-               end if;
-               if S (J) in '"' | ''' then
-                  declare
-                     Quote : constant Character := S (J);
-                  begin
-                     J := J + 1;
-                     Value_First := J;
-                     while J <= Last and then S (J) /= Quote loop
-                        pragma Loop_Invariant (J in Value_First .. Last);
-                        pragma Loop_Invariant
-                          (if Href_Last >= Href_First then Href_First > I and then Href_Last < J);
-                        J := J + 1;
-                     end loop;
-                     if J > Last then
-                        Refuse;
-                        return;
-                     end if;
-                     Value_Last := J - 1;
-                     if J >= Last then
-                        Refuse;
-                        return;
-                     end if;
-                     J := J + 1;   --  past the quote
-                  end;
-               else
-                  Value_First := J;
-                  while J <= Last and then not Is_Space (S (J))
-                    and then S (J) not in '"' | ''' | '=' | '<' | '>' | '`'
-                  loop
-                     pragma Loop_Invariant (J in Value_First .. Last);
-                     pragma Loop_Invariant (if Href_Last >= Href_First then Href_First > I and then Href_Last < J);
-                     J := J + 1;
-                  end loop;
-                  if J = Value_First or else J > Last then
+               declare
+                  Ok : Boolean;
+               begin
+                  Read_Value (Ok);
+                  if not Ok then
                      Refuse;
                      return;
                   end if;
-                  Value_Last := J - 1;
-               end if;
+               end;
             end if;
 
             --  Only these attributes, each once.
