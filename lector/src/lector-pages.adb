@@ -885,6 +885,168 @@ package body Lector.Pages is
 
       procedure Blocks_Of (Parent : Node_Id; X : Integer; W : Positive; Tight : Boolean; Depth : Natural);
 
+      --  A paragraph, unless it holds only link reference definitions; a picture
+      --  alone in it is drawn, its description under it.
+      procedure Lay_Paragraph (Id : Node_Id; X : Integer; W : Positive; Tight : Boolean) is
+      begin
+            --  Nothing but link reference definitions: not shown.
+            if Id not in Text.Hidden'Range or else not Text.Hidden (Id) then
+               declare
+                  use Libellus.Inlines;
+                  Root : constant Inline_Id := (if Id in Text.Root_Of'Range then Text.Root_Of (Id) else No_Inline);
+                  Pic  : Inline_Id := No_Inline;
+                  PW, PH : Natural := 0;
+                  Ok   : Boolean := False;
+               begin
+                  --  A picture alone in its paragraph is drawn, its description under it.
+                  if Root in Text.Nodes'Range and then Text.Nodes (Root).First_Child in Text.Nodes'Range
+                    and then Text.Nodes (Text.Nodes (Root).First_Child).Kind = Image
+                    and then Text.Nodes (Text.Nodes (Root).First_Child).Next = No_Inline
+                  then
+                     Pic := Text.Nodes (Root).First_Child;
+                     declare
+                        Address : constant String := To_String (Destination (Text.Nodes (Pic)));
+                     begin
+                        Lector.Pictures.Load (To_String (P.Folder), Address, W, PW, PH, Ok);
+                        --  On sheets, a picture fits one.
+                        if Ok and then P.Sheet_Step > 0 and then PH > P.Sheet_Text and then P.Sheet_Text > 0 then
+                           Lector.Pictures.Load
+                             (To_String (P.Folder), Address,
+                              Positive'Max (1, Natural (Long_Long_Integer (PW) * Long_Long_Integer (P.Sheet_Text)
+                                                        / Long_Long_Integer (PH))),
+                              PW, PH, Ok);
+                        end if;
+                        if Ok and then PW > 0 then
+                           Add ((Kind => Picture, X => X + (W - PW) / 2, Y => Y, W => PW, H => PH,
+                                 Words => To_Unbounded_String (Address), others => <>));
+                           Y := Y + PH + Gap / 2;
+                        end if;
+                     end;
+                  end if;
+                  Caption := Ok;
+                  Flow (Id, Body_Size, Heavy => False, X => X, W => W);
+                  Caption := False;
+               end;
+               Y := Y + (if Tight then Gap / 3 else Gap);
+            end if;
+      end Lay_Paragraph;
+
+      --  A heading, larger by its level; levels 1 and 2 are ruled under.
+      procedure Lay_Heading (Id : Node_Id; N : Node; X : Integer; W : Positive) is
+      begin
+            declare
+               Big : constant Size := (case N.Level is when 1 => Title_1, when 2 => Title_2, when 3 => Title_3,
+                                       when others => Body_Size);
+            begin
+               if Y > Gap then
+                  Y := Y + Gap / 2;   --  a little more room above a heading
+               end if;
+               Flow (Id, Big, Heavy => True, X => X, W => W);
+               if N.Level <= 2 then
+                  Y := Y + Unit * 2;
+                  Add ((Kind => Fill_Rect, X => X, Y => Y, W => W, H => Unit, Paint => Th.Line, others => <>));
+                  Y := Y + Unit;
+               end if;
+               Y := Y + Gap * 3 / 4;
+            end;
+      end Lay_Heading;
+
+      --  A code block, or an HTML block that is not a table: its lines as text
+      --  in a box, raw HTML in the label colour.
+      procedure Lay_Code (N : Node; X : Integer; W : Positive; Tight : Boolean) is
+      begin
+            if N.Kind = Code_Block or else not Laid_As_Table (N, X, W, Tight) then
+               declare
+                  Pad : constant Positive := Gap / 2 + 1;
+                  Top : constant Natural := Y;
+                  H   : constant Positive := Line_Height (P, Code_Face);
+                  Box_At : constant Positive := Natural (P.Items.Length) + 1;
+               begin
+                  Add ((Kind => Box, X => X, Y => Top, W => W, H => 0, Paint => Th.Ground, others => <>));
+                  Y := Y + Pad;
+                  for K in N.First_Line .. N.Last_Line loop
+                     declare
+                        Where : Source_Vectors.Vector;
+                        Shown : constant String := Literal (D.Lines (K), Where);
+                     begin
+                        --  Raw HTML is text here, as everywhere in Libellus.
+                        Add ((Kind => Pages.Text, Font => Code_Face, X => X + Pad, Y => Y, W => W - 2 * Pad, H => H,
+                              Words => To_Unbounded_String (Shown),
+                              Paint => (if N.Kind = HTML_Block then Th.Label else Th.Ink), others => <>));
+                        for K2 in 1 .. Natural'Min (Natural (Where.Length), Shown'Length) loop
+                           P.Sources.Replace_Element (P.Items.Last_Element.From + K2 - 1, Where (K2));
+                        end loop;
+                     end;
+                     Y := Y + H;
+                  end loop;
+                  Y := Y + Pad;
+                  P.Items.Reference (Box_At).H := Y - Top;   --  the box, now that its height is known
+                  Y := Y + (if Tight then Gap / 3 else Gap);
+               end;
+            end if;
+      end Lay_Code;
+
+      --  A block quote, indented, with a bar beside it.
+      procedure Lay_Quote (Id : Node_Id; X : Integer; W : Positive; Depth : Natural) is
+      begin
+            declare
+               Top    : constant Natural := Y;
+               Indent : constant Positive := Gap * 3 / 2;
+            begin
+               Blocks_Of (Id, X + Indent, Positive'Max (1, W - Indent), Tight => False, Depth => Depth + 1);
+               Add ((Kind => Fill_Rect, X => X + Unit, Y => Top, W => Unit * 3,
+                     H => Natural'Max (Unit, Y - Top - Gap), Paint => Th.Accent, others => <>));
+            end;
+      end Lay_Quote;
+
+      --  A list: each item with its marker (a number, or a bullet by how deep
+      --  the list is), its blocks indented.
+      procedure Lay_List (N : Node; X : Integer; W : Positive; Depth : Natural) is
+      begin
+            declare
+               Indent : constant Positive := Measure (P, (Body_Size, Regular), "000.") + Gap / 2;
+               It     : Node_Id := N.First_Child;
+               Number : Natural := N.Start;
+               --  How many lists this one is in: bullets are drawn as a
+               --  browser draws them, a disc, in one list a circle, in
+               --  two or more a square.
+               Within : Natural := 0;
+               Up     : Node_Id := N.Parent;
+            begin
+               for Steps in 1 .. 1_000 loop
+                  exit when Up = No_Node or else Up not in D.Nodes'Range;
+                  if D.Nodes (Up).Kind = List then
+                     Within := Within + 1;
+                  end if;
+                  Up := D.Nodes (Up).Parent;
+               end loop;
+               while It /= No_Node loop
+                  declare
+                     Image  : constant String := Number'Image;
+                     Marker : constant String :=
+                       (if N.Ordered then Image (Image'First + 1 .. Image'Last) & N.Bullet
+                        elsif Within = 0 then "•" elsif Within = 1 then "◦" else "▪");
+                     Top    : constant Natural := Y;
+                     Wide   : constant Natural := Measure (P, (Body_Size, Regular), Marker);
+                  begin
+                     Add ((Kind => Pages.Text, Font => (Body_Size, Regular), X => X + Indent - Gap / 2 - Wide,
+                           Y => Top, W => Indent, H => Line_Height (P, (Body_Size, Regular)),
+                           Words => To_Unbounded_String (Marker), Paint => Th.Label, others => <>));
+                     Blocks_Of (It, X + Indent, Positive'Max (1, W - Indent), Tight => N.Tight,
+                                Depth => Depth + 1);
+                     if Y = Top then
+                        Y := Y + Line_Height (P, (Body_Size, Regular));   --  an empty item still takes its line
+                     end if;
+                  end;
+                  Number := Number + 1;
+                  It := D.Nodes (It).Next;
+               end loop;
+               if N.Tight and then Within = 0 then   --  a list in an item ends with the item
+                  Y := Y + Gap * 2 / 3;
+               end if;
+            end;
+      end Lay_List;
+
       procedure One (Id : Node_Id; X : Integer; W : Positive; Tight : Boolean; Depth : Natural) is
          N : constant Node := D.Nodes (Id);
       begin
@@ -892,148 +1054,19 @@ package body Lector.Pages is
             when Root | Item =>
                Blocks_Of (Id, X, W, Tight, Depth);
             when Paragraph =>
-               --  Nothing but link reference definitions: not shown.
-               if Id not in Text.Hidden'Range or else not Text.Hidden (Id) then
-                  declare
-                     use Libellus.Inlines;
-                     Root : constant Inline_Id := (if Id in Text.Root_Of'Range then Text.Root_Of (Id) else No_Inline);
-                     Pic  : Inline_Id := No_Inline;
-                     PW, PH : Natural := 0;
-                     Ok   : Boolean := False;
-                  begin
-                     --  A picture alone in its paragraph is drawn, its description under it.
-                     if Root in Text.Nodes'Range and then Text.Nodes (Root).First_Child in Text.Nodes'Range
-                       and then Text.Nodes (Text.Nodes (Root).First_Child).Kind = Image
-                       and then Text.Nodes (Text.Nodes (Root).First_Child).Next = No_Inline
-                     then
-                        Pic := Text.Nodes (Root).First_Child;
-                        declare
-                           Address : constant String := To_String (Destination (Text.Nodes (Pic)));
-                        begin
-                           Lector.Pictures.Load (To_String (P.Folder), Address, W, PW, PH, Ok);
-                           --  On sheets, a picture fits one.
-                           if Ok and then P.Sheet_Step > 0 and then PH > P.Sheet_Text and then P.Sheet_Text > 0 then
-                              Lector.Pictures.Load
-                                (To_String (P.Folder), Address,
-                                 Positive'Max (1, Natural (Long_Long_Integer (PW) * Long_Long_Integer (P.Sheet_Text)
-                                                           / Long_Long_Integer (PH))),
-                                 PW, PH, Ok);
-                           end if;
-                           if Ok and then PW > 0 then
-                              Add ((Kind => Picture, X => X + (W - PW) / 2, Y => Y, W => PW, H => PH,
-                                    Words => To_Unbounded_String (Address), others => <>));
-                              Y := Y + PH + Gap / 2;
-                           end if;
-                        end;
-                     end if;
-                     Caption := Ok;
-                     Flow (Id, Body_Size, Heavy => False, X => X, W => W);
-                     Caption := False;
-                  end;
-                  Y := Y + (if Tight then Gap / 3 else Gap);
-               end if;
+               Lay_Paragraph (Id, X, W, Tight);
             when Heading =>
-               declare
-                  Big : constant Size := (case N.Level is when 1 => Title_1, when 2 => Title_2, when 3 => Title_3,
-                                          when others => Body_Size);
-               begin
-                  if Y > Gap then
-                     Y := Y + Gap / 2;   --  a little more room above a heading
-                  end if;
-                  Flow (Id, Big, Heavy => True, X => X, W => W);
-                  if N.Level <= 2 then
-                     Y := Y + Unit * 2;
-                     Add ((Kind => Fill_Rect, X => X, Y => Y, W => W, H => Unit, Paint => Th.Line, others => <>));
-                     Y := Y + Unit;
-                  end if;
-                  Y := Y + Gap * 3 / 4;
-               end;
+               Lay_Heading (Id, N, X, W);
             when Thematic_Break =>
                Y := Y + Gap / 2;
                Add ((Kind => Fill_Rect, X => X, Y => Y, W => W, H => Unit * 2, Paint => Th.Line, others => <>));
                Y := Y + Unit * 2 + Gap * 3 / 2;
             when Code_Block | HTML_Block =>
-               if N.Kind = Code_Block or else not Laid_As_Table (N, X, W, Tight) then
-                  declare
-                     Pad : constant Positive := Gap / 2 + 1;
-                     Top : constant Natural := Y;
-                     H   : constant Positive := Line_Height (P, Code_Face);
-                     Box_At : constant Positive := Natural (P.Items.Length) + 1;
-                  begin
-                     Add ((Kind => Box, X => X, Y => Top, W => W, H => 0, Paint => Th.Ground, others => <>));
-                     Y := Y + Pad;
-                     for K in N.First_Line .. N.Last_Line loop
-                        declare
-                           Where : Source_Vectors.Vector;
-                           Shown : constant String := Literal (D.Lines (K), Where);
-                        begin
-                           --  Raw HTML is text here, as everywhere in Libellus.
-                           Add ((Kind => Pages.Text, Font => Code_Face, X => X + Pad, Y => Y, W => W - 2 * Pad, H => H,
-                                 Words => To_Unbounded_String (Shown),
-                                 Paint => (if N.Kind = HTML_Block then Th.Label else Th.Ink), others => <>));
-                           for K2 in 1 .. Natural'Min (Natural (Where.Length), Shown'Length) loop
-                              P.Sources.Replace_Element (P.Items.Last_Element.From + K2 - 1, Where (K2));
-                           end loop;
-                        end;
-                        Y := Y + H;
-                     end loop;
-                     Y := Y + Pad;
-                     P.Items.Reference (Box_At).H := Y - Top;   --  the box, now that its height is known
-                     Y := Y + (if Tight then Gap / 3 else Gap);
-                  end;
-               end if;
+               Lay_Code (N, X, W, Tight);
             when Block_Quote =>
-               declare
-                  Top    : constant Natural := Y;
-                  Indent : constant Positive := Gap * 3 / 2;
-               begin
-                  Blocks_Of (Id, X + Indent, Positive'Max (1, W - Indent), Tight => False, Depth => Depth + 1);
-                  Add ((Kind => Fill_Rect, X => X + Unit, Y => Top, W => Unit * 3,
-                        H => Natural'Max (Unit, Y - Top - Gap), Paint => Th.Accent, others => <>));
-               end;
+               Lay_Quote (Id, X, W, Depth);
             when List =>
-               declare
-                  Indent : constant Positive := Measure (P, (Body_Size, Regular), "000.") + Gap / 2;
-                  It     : Node_Id := N.First_Child;
-                  Number : Natural := N.Start;
-                  --  How many lists this one is in: bullets are drawn as a
-                  --  browser draws them, a disc, in one list a circle, in
-                  --  two or more a square.
-                  Within : Natural := 0;
-                  Up     : Node_Id := N.Parent;
-               begin
-                  for Steps in 1 .. 1_000 loop
-                     exit when Up = No_Node or else Up not in D.Nodes'Range;
-                     if D.Nodes (Up).Kind = List then
-                        Within := Within + 1;
-                     end if;
-                     Up := D.Nodes (Up).Parent;
-                  end loop;
-                  while It /= No_Node loop
-                     declare
-                        Image  : constant String := Number'Image;
-                        Marker : constant String :=
-                          (if N.Ordered then Image (Image'First + 1 .. Image'Last) & N.Bullet
-                           elsif Within = 0 then "•" elsif Within = 1 then "◦" else "▪");
-                        Top    : constant Natural := Y;
-                        Wide   : constant Natural := Measure (P, (Body_Size, Regular), Marker);
-                     begin
-                        Add ((Kind => Pages.Text, Font => (Body_Size, Regular), X => X + Indent - Gap / 2 - Wide,
-                              Y => Top, W => Indent, H => Line_Height (P, (Body_Size, Regular)),
-                              Words => To_Unbounded_String (Marker), Paint => Th.Label, others => <>));
-                        Blocks_Of (It, X + Indent, Positive'Max (1, W - Indent), Tight => N.Tight,
-                                   Depth => Depth + 1);
-                        if Y = Top then
-                           Y := Y + Line_Height (P, (Body_Size, Regular));   --  an empty item still takes its line
-                        end if;
-                     end;
-                     Number := Number + 1;
-                     It := D.Nodes (It).Next;
-                  end loop;
-                  if N.Tight and then Within = 0 then   --  a list in an item ends with the item
-                     Y := Y + Gap * 2 / 3;
-                  end if;
-               end;
+               Lay_List (N, X, W, Depth);
          end case;
       end One;
 
