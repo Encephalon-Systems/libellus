@@ -5,6 +5,7 @@
 with "../libellus.gpr";
 with "../../tabula/tabula.gpr";
 with "../../pictura/pictura.gpr";
+with "../../nuntius/nuntius.gpr";
 
 project Scriptor is
    for Source_Dirs use ("src", "../lector/src");

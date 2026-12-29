@@ -38,9 +38,10 @@ package Lector.Pictures is
    --  Fetch pictures on the web, or not (the default). Load then gives
    --  Ok = False for one until it has come; it is fetched in the background
    --  (HTTPS only, redirects too; at most Max_File bytes and 30 seconds)
-   --  into the user's cache folder, then read as a file here. Nothing is
-   --  sent but the request. For now the system's curl fetches it, until
-   --  Lector has HTTPS of its own.
+   --  into memory, as a browser does: never written to the disk, decoded
+   --  from memory, and let go when the next document opens (Forget_Web).
+   --  Nothing is sent but the request. Nuntius fetches it, over Sigillum's
+   --  TLS 1.3, checked against the system's trusted roots.
    procedure Allow_Web (Yes : Boolean);
    function Web_Allowed return Boolean;
 

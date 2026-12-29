@@ -2,10 +2,7 @@ with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Directories;
-with Ada.Environment_Variables;
 with Ada.Characters.Handling;
-with GNAT.OS_Lib;
-with GNAT.SHA256;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 with Ada.Streams.Stream_IO;
@@ -14,13 +11,13 @@ with Pictura;
 with Pictura.JPEG;
 with Pictura.PNG;
 with Pictura.TIFF;
+with Nuntius.Client;
 
 package body Lector.Pictures is
 
    use type Pictura.Status;
    use type Pictura.Byte;
    use type Ada.Directories.File_Kind;
-   use type Ada.Directories.File_Size;
 
    subtype Coverage is Tabula.Canvases.Coverage;
    type Coverage_Access is access Coverage;
@@ -80,36 +77,22 @@ package body Lector.Pictures is
    function Web_Allowed return Boolean is (Allowed);
    function Web_Asked return Natural is (Natural (Asked.Length));
 
-   procedure Forget_Web is
-   begin
-      Allowed := False;
-      Asked.Clear;
-   end Forget_Web;
-
-   --  Where fetched pictures are kept: the user's cache folder.
-   function Cache_Folder return String is
-      use Ada.Environment_Variables;
-   begin
-      if Exists ("XDG_CACHE_HOME") and then Value ("XDG_CACHE_HOME") /= "" then
-         return Value ("XDG_CACHE_HOME") & "/libellus/pictures/";
-      elsif Exists ("HOME") then
-         return Value ("HOME") & "/.cache/libellus/pictures/";
-      else
-         return "";
-      end if;
-   end Cache_Folder;
-
-   --  The file a web picture is kept in: named by its address's SHA-256.
-   function Web_File (Address : String) return String is
-     (if Cache_Folder = "" then "" else Cache_Folder & GNAT.SHA256.Digest (Address));
 
    package Job_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, String);
+   package Held_Maps is new Ada.Containers.Indefinite_Hashed_Maps (String, Bytes_Access, Ada.Strings.Hash, "=");
+
+   --  Fetched pictures, as they came (encoded), held in memory while the
+   --  document is open, as a browser holds them: decoded again for a new
+   --  width, never written to the disk.
+   Fetched : Held_Maps.Map;
 
    --  What is to be fetched, and what came of it; shared with Fetcher.
    protected Queue is
       procedure Put (Address : String);
       procedure Take (Address : out Ada.Strings.Unbounded.Unbounded_String; Got : out Boolean);
-      procedure Finished (Address : String; Ok : Boolean);
+      procedure Finished (Address : String; Data : Bytes_Access);   --  null if it failed
+      procedure Claim (Address : String; Data : out Bytes_Access);   --  null if not here
+      procedure Forget;
       function Waiting return Boolean;
       function Busy return Boolean;
       function Seen (Address : String) return Boolean;   --  queued, coming, or ended
@@ -119,6 +102,8 @@ package body Lector.Pictures is
       Jobs      : Job_Vectors.Vector;
       In_Flight : Natural := 0;
       Met, Bad  : String_Sets.Set;
+      Flying    : String_Sets.Set;
+      Held      : Held_Maps.Map;     --  fetched, in memory, not yet decoded
       Done      : Natural := 0;
    end Queue;
 
@@ -138,17 +123,53 @@ package body Lector.Pictures is
             Address := Ada.Strings.Unbounded.To_Unbounded_String (Jobs.First_Element);
             Jobs.Delete_First;
             In_Flight := In_Flight + 1;
+            Flying.Include (Ada.Strings.Unbounded.To_String (Address));
          end if;
       end Take;
 
-      procedure Finished (Address : String; Ok : Boolean) is
+      procedure Finished (Address : String; Data : Bytes_Access) is
+         Old : Bytes_Access;
       begin
          In_Flight := In_Flight - 1;
+         Flying.Exclude (Address);
          Done := Done + 1;
-         if not Ok then
+         if Data = null then
             Bad.Include (Address);
+         elsif not Met.Contains (Address) then
+            Old := Data;   --  forgotten while it came
+            Free (Old);
+         else
+            if Held.Contains (Address) then
+               Old := Held.Element (Address);
+               Free (Old);
+            end if;
+            Held.Include (Address, Data);
          end if;
       end Finished;
+
+      procedure Claim (Address : String; Data : out Bytes_Access) is
+      begin
+         Data := null;
+         if Held.Contains (Address) then
+            Data := Held.Element (Address);
+            Held.Delete (Address);
+         end if;
+      end Claim;
+
+      procedure Forget is
+      begin
+         for Data of Held loop
+            declare
+               Old : Bytes_Access := Data;
+            begin
+               Free (Old);
+            end;
+         end loop;
+         Held.Clear;
+         Jobs.Clear;
+         Met.Clear;
+         Bad.Clear;
+      end Forget;
 
       function Waiting return Boolean is (not Jobs.Is_Empty);
       function Busy return Boolean is (not Jobs.Is_Empty or else In_Flight > 0);
@@ -157,50 +178,32 @@ package body Lector.Pictures is
       function Ended return Natural is (Done);
    end Queue;
 
-   --  One picture from the web into its file, by curl: no shell, HTTPS
-   --  only (redirects too), Max_File bytes and 30 seconds at most. Written
-   --  aside and renamed when whole, so a half file is never read.
-   procedure Fetch (Address : String; Ok : out Boolean) is
-      use GNAT.OS_Lib;
-      File : constant String := Web_File (Address);
-      Part : constant String := File & ".part";
-      Curl : String_Access := Locate_Exec_On_Path ("curl");
-      Max_Bytes : constant String := Natural'Image (Max_File);   --  " 67108864": its space is cut
-      Args : Argument_List :=
-        [new String'("--silent"), new String'("--fail"), new String'("--globoff"),
-         new String'("--location"), new String'("--max-redirs"), new String'("5"),
-         new String'("--proto"), new String'("=https"), new String'("--proto-redir"), new String'("=https"),
-         new String'("--max-filesize"), new String'(Max_Bytes (Max_Bytes'First + 1 .. Max_Bytes'Last)),
-         new String'("--max-time"), new String'("30"),
-         new String'("--output"), new String'(Part), new String'(Address)];
+   --  One picture from the web into memory, by Nuntius: HTTPS only
+   --  (redirects too), Max_File bytes and 30 seconds at most; null if it
+   --  did not come whole. Nothing is written to the disk.
+   function Fetch (Address : String) return Bytes_Access is
+      Answer : Nuntius.Client.Result;
+      Data   : Nuntius.Client.Bytes;
+      Copy   : Bytes_Access;
+      use type Nuntius.Client.Outcome;
+      use type Nuntius.Client.Bytes;
    begin
-      Ok := False;
-      if Curl /= null and then File /= "" then
-         Ada.Directories.Create_Path (Cache_Folder);
-         Spawn (Curl.all, Args, Ok);
-         if Ok and then Ada.Directories.Exists (Part) and then Ada.Directories.Size (Part) > 0 then
-            if Ada.Directories.Exists (File) then
-               Ada.Directories.Delete_File (File);
-            end if;
-            Ada.Directories.Rename (Part, File);
-         else
-            Ok := False;
-            if Ada.Directories.Exists (Part) then
-               Ada.Directories.Delete_File (Part);
-            end if;
-         end if;
+      Nuntius.Client.Get (Address, Max_File, 30.0, Answer, Data);
+      if Answer.What /= Nuntius.Client.Fetched or else Data = null or else Data'Length = 0 then
+         Nuntius.Client.Free (Data);
+         return null;
       end if;
-      Free (Curl);
-      for A of Args loop
-         Free (A);
+      Copy := new Pictura.Byte_Array (0 .. Data'Length - 1);
+      for I in Copy'Range loop
+         Copy (I) := Pictura.Byte (Data (Data'First + I));
       end loop;
+      Nuntius.Client.Free (Data);
+      return Copy;
    exception
       when others =>
-         Ok := False;
-         Free (Curl);
-         for A of Args loop
-            Free (A);
-         end loop;
+         Nuntius.Client.Free (Data);
+         Free (Copy);
+         return null;
    end Fetch;
 
    --  Fetches, one at a time, while the program goes on.
@@ -210,7 +213,7 @@ package body Lector.Pictures is
 
    task body Fetcher is
       Address : Ada.Strings.Unbounded.Unbounded_String;
-      Got, Ok : Boolean;
+      Got     : Boolean;
    begin
       loop
          select
@@ -221,8 +224,11 @@ package body Lector.Pictures is
          loop
             Queue.Take (Address, Got);
             exit when not Got;
-            Fetch (Ada.Strings.Unbounded.To_String (Address), Ok);
-            Queue.Finished (Ada.Strings.Unbounded.To_String (Address), Ok);
+            declare
+               Name : constant String := Ada.Strings.Unbounded.To_String (Address);
+            begin
+               Queue.Finished (Name, Fetch (Name));
+            end;
          end loop;
       end loop;
    end Fetcher;
@@ -294,6 +300,158 @@ package body Lector.Pictures is
 
    Max_Pixels : constant := 2**26;
 
+   --  A PNG or JPEG held whole in Data as RGBA, 8 bits a sample.
+   procedure Decode_Data (Data : Pictura.Byte_Array; Pixels : out Bytes_Access; Width, Height : out Natural;
+                          Result : out Pictura.Status) is
+   begin
+      Pixels := null;
+      Width := 0;
+      Height := 0;
+      Result := Pictura.Malformed;
+      if Data'Length < 4 then
+         return;
+      end if;
+      if Data (Data'First) = 16#FF# and then Data (Data'First + 1) = 16#D8# then
+         declare
+            H : Pictura.JPEG.Header;
+            type Coefficients_Access is access Pictura.JPEG.Coefficient_Array;
+            procedure Free is
+              new Ada.Unchecked_Deallocation (Pictura.JPEG.Coefficient_Array, Coefficients_Access);
+         begin
+            Pictura.JPEG.Read_Header (Data, H, Result);
+            if Result = Pictura.Ok then
+               declare
+                  Coefs  : Coefficients_Access :=
+                    new Pictura.JPEG.Coefficient_Array (0 .. Pictura.JPEG.Coefficient_Count (H) - 1);
+                  Planes : Bytes_Access := new Pictura.Byte_Array (0 .. Pictura.JPEG.Plane_Size (H) - 1);
+               begin
+                  Pixels := new Pictura.Byte_Array (0 .. Pictura.JPEG.Image_Size (H) - 1);
+                  Pictura.JPEG.Decode (Data, Coefs.all, Planes.all, Pixels.all, H, Result);
+                  Free (Coefs);
+                  Free (Planes);
+                  Width := H.Width;
+                  Height := H.Height;
+               end;
+            end if;
+         end;
+      else
+         declare
+            H : Pictura.PNG.Header;
+         begin
+            Pictura.PNG.Read_Header (Data, H, Result);
+            if Result = Pictura.Ok then
+               declare
+                  Scratch : Bytes_Access := new Pictura.Byte_Array (0 .. Pictura.PNG.Scratch_Size (H) - 1);
+               begin
+                  Pixels := new Pictura.Byte_Array (0 .. Pictura.PNG.Image_Size (H) - 1);
+                  Pictura.PNG.Decode (Data, Scratch.all, Pixels.all, H, Result);
+                  Free (Scratch);
+                  Width := H.Width;
+                  Height := H.Height;
+               end;
+            end if;
+         end;
+      end if;
+   end Decode_Data;
+
+   --  A TIFF from S, a strip or tile at a time.
+   generic
+      type Source (<>) is limited private;
+      with package T is new Pictura.TIFF (Source => Source, others => <>);
+   procedure Decode_TIFF (S : in out Source; Pixels : out Bytes_Access; Width, Height : out Natural;
+                          Result : out Pictura.Status);
+
+   procedure Decode_TIFF (S : in out Source; Pixels : out Bytes_Access; Width, Height : out Natural;
+                          Result : out Pictura.Status) is
+   begin
+      Pixels := null;
+      Width := 0;
+      Height := 0;
+      Result := Pictura.Malformed;
+      declare
+         P : T.Page;
+         Compressed_Size, Block_Size : Natural := 0;
+      begin
+         T.Read_Page (S, 0, P, Result);
+         if Result = Pictura.Ok and then Long_Long_Integer (P.Width) * Long_Long_Integer (P.Height) > Max_Pixels
+         then
+            Result := Pictura.Too_Large;
+         end if;
+         if Result = Pictura.Ok then
+            T.Buffer_Sizes (S, P, 0, 0, P.Width, P.Height, Compressed_Size, Block_Size, Result);
+         end if;
+         if Result = Pictura.Ok then
+            declare
+               Compressed : Bytes_Access := new Pictura.Byte_Array (0 .. Natural'Max (1, Compressed_Size) - 1);
+               Block      : Bytes_Access := new Pictura.Byte_Array (0 .. Natural'Max (1, Block_Size) - 1);
+            begin
+               Pixels := new Pictura.Byte_Array (0 .. 4 * P.Width * P.Height - 1);
+               T.Decode_Region (S, P, 0, 0, P.Width, P.Height, T.Eight,
+                                        Compressed.all, Block.all, Pixels.all, Result);
+               Free (Compressed);
+               Free (Block);
+               Width := P.Width;
+               Height := P.Height;
+            end;
+         end if;
+      end;
+   end Decode_TIFF;
+
+   procedure Disk_Decode is new Decode_TIFF (Disk, Disk_TIFF);
+
+   --  A picture held in memory, read as a TIFF is read from a file.
+   type Memory is record
+      Data : Bytes_Access;
+   end record;
+
+   procedure Read_At (M : in out Memory; Offset : Long_Long_Integer; Into : out Pictura.Byte_Array;
+                      Got : out Natural) is
+   begin
+      Into := [others => 0];
+      Got := 0;
+      if Offset < 0 or else Offset >= Long_Long_Integer (M.Data'Length) or else Into'Length = 0 then
+         return;
+      end if;
+      Got := Natural (Long_Long_Integer'Min (Long_Long_Integer (Into'Length),
+                                             Long_Long_Integer (M.Data'Length) - Offset));
+      Into (Into'First .. Into'First + Got - 1) :=
+        M.Data (M.Data'First + Natural (Offset) .. M.Data'First + Natural (Offset) + Got - 1);
+   end Read_At;
+
+   package Memory_TIFF is new Pictura.TIFF (Memory, Read_At);
+   procedure Memory_Decode is new Decode_TIFF (Memory, Memory_TIFF);
+
+   function Is_TIFF (Head : Pictura.Byte_Array) return Boolean is
+     (Head'Length >= 2
+      and then ((Head (Head'First) = 73 and then Head (Head'First + 1) = 73)
+                or else (Head (Head'First) = 77 and then Head (Head'First + 1) = 77)));
+
+   --  Any picture held whole in memory (a fetched one) as RGBA; null when
+   --  it cannot be read.
+   procedure Decode_Held (Data : Bytes_Access; Pixels : out Bytes_Access; Width, Height : out Natural) is
+      Result : Pictura.Status;
+   begin
+      if Is_TIFF (Data.all) then
+         declare
+            M : Memory := (Data => Data);
+         begin
+            Memory_Decode (M, Pixels, Width, Height, Result);
+         end;
+      else
+         Decode_Data (Data.all, Pixels, Width, Height, Result);
+      end if;
+      if Result /= Pictura.Ok then
+         Free (Pixels);
+         Width := 0;
+         Height := 0;
+      end if;
+   exception
+      when Storage_Error =>
+         Free (Pixels);
+         Width := 0;
+         Height := 0;
+   end Decode_Held;
+
    --  The whole picture at Path as RGBA, 8 bits a sample; null when it
    --  cannot be read.
    procedure Decode (Path : String; Pixels : out Bytes_Access; Width, Height : out Natural) is
@@ -320,35 +478,8 @@ package body Lector.Pictures is
          SIO.Open (S.File, SIO.In_File, Path);
          S.Size := Size;
          Pictura.Byte_Array'Read (SIO.Stream (S.File), Head);
-         if (Head (0) = 73 and then Head (1) = 73) or else (Head (0) = 77 and then Head (1) = 77) then
-            --  TIFF: read from the file a strip or tile at a time.
-            declare
-               P : Disk_TIFF.Page;
-               Compressed_Size, Block_Size : Natural := 0;
-            begin
-               Disk_TIFF.Read_Page (S, 0, P, Result);
-               if Result = Pictura.Ok and then Long_Long_Integer (P.Width) * Long_Long_Integer (P.Height) > Max_Pixels
-               then
-                  Result := Pictura.Too_Large;
-               end if;
-               if Result = Pictura.Ok then
-                  Disk_TIFF.Buffer_Sizes (S, P, 0, 0, P.Width, P.Height, Compressed_Size, Block_Size, Result);
-               end if;
-               if Result = Pictura.Ok then
-                  declare
-                     Compressed : Bytes_Access := new Pictura.Byte_Array (0 .. Natural'Max (1, Compressed_Size) - 1);
-                     Block      : Bytes_Access := new Pictura.Byte_Array (0 .. Natural'Max (1, Block_Size) - 1);
-                  begin
-                     Pixels := new Pictura.Byte_Array (0 .. 4 * P.Width * P.Height - 1);
-                     Disk_TIFF.Decode_Region (S, P, 0, 0, P.Width, P.Height, Disk_TIFF.Eight,
-                                              Compressed.all, Block.all, Pixels.all, Result);
-                     Free (Compressed);
-                     Free (Block);
-                     Width := P.Width;
-                     Height := P.Height;
-                  end;
-               end if;
-            end;
+         if Is_TIFF (Head) then
+            Disk_Decode (S, Pixels, Width, Height, Result);
             SIO.Close (S.File);
          else
             SIO.Close (S.File);
@@ -359,47 +490,7 @@ package body Lector.Pictures is
                SIO.Open (F, SIO.In_File, Path);
                Pictura.Byte_Array'Read (SIO.Stream (F), Data.all);
                SIO.Close (F);
-               if Data (0) = 16#FF# and then Data (1) = 16#D8# then
-                  declare
-                     H : Pictura.JPEG.Header;
-                     type Coefficients_Access is access Pictura.JPEG.Coefficient_Array;
-                     procedure Free is
-                       new Ada.Unchecked_Deallocation (Pictura.JPEG.Coefficient_Array, Coefficients_Access);
-                  begin
-                     Pictura.JPEG.Read_Header (Data.all, H, Result);
-                     if Result = Pictura.Ok then
-                        declare
-                           Coefs  : Coefficients_Access :=
-                             new Pictura.JPEG.Coefficient_Array (0 .. Pictura.JPEG.Coefficient_Count (H) - 1);
-                           Planes : Bytes_Access := new Pictura.Byte_Array (0 .. Pictura.JPEG.Plane_Size (H) - 1);
-                        begin
-                           Pixels := new Pictura.Byte_Array (0 .. Pictura.JPEG.Image_Size (H) - 1);
-                           Pictura.JPEG.Decode (Data.all, Coefs.all, Planes.all, Pixels.all, H, Result);
-                           Free (Coefs);
-                           Free (Planes);
-                           Width := H.Width;
-                           Height := H.Height;
-                        end;
-                     end if;
-                  end;
-               else
-                  declare
-                     H : Pictura.PNG.Header;
-                  begin
-                     Pictura.PNG.Read_Header (Data.all, H, Result);
-                     if Result = Pictura.Ok then
-                        declare
-                           Scratch : Bytes_Access := new Pictura.Byte_Array (0 .. Pictura.PNG.Scratch_Size (H) - 1);
-                        begin
-                           Pixels := new Pictura.Byte_Array (0 .. Pictura.PNG.Image_Size (H) - 1);
-                           Pictura.PNG.Decode (Data.all, Scratch.all, Pixels.all, H, Result);
-                           Free (Scratch);
-                           Width := H.Width;
-                           Height := H.Height;
-                        end;
-                     end if;
-                  end;
-               end if;
+               Decode_Data (Data.all, Pixels, Width, Height, Result);
                Free (Data);
             end;
          end if;
@@ -474,7 +565,7 @@ package body Lector.Pictures is
      (Folder, Address : String; Width : Positive; W, H : out Natural; Ok : out Boolean)
    is
       Path : constant String :=
-        (if Is_Local (Address) then Path_Of (Folder, Address) elsif Is_Web (Address) then Web_File (Address) else "");
+        (if Is_Local (Address) then Path_Of (Folder, Address) elsif Is_Web (Address) then Address else "");
       Full : Bytes_Access;
       F    : Facts;
       Busy : Boolean;
@@ -487,12 +578,24 @@ package body Lector.Pictures is
       elsif Is_Web (Address) and then not Allowed then
          Asked.Include (Address);   --  even if fetched before: off is off
          return;
-      elsif Is_Web (Address) and then not Ada.Directories.Exists (Path) then
-         if not Queue.Seen (Address) then
-            Queue.Put (Address);
-            Keep_Fetching (Busy);
-         end if;
-         return;   --  for now, its description
+      elsif Is_Web (Address) and then not Fetched.Contains (Address) and then not Known.Contains (Path) then
+         --  Not here yet: fetched into memory in the background.
+         declare
+            Held : Bytes_Access;
+         begin
+            Queue.Claim (Address, Held);
+            if Held /= null then
+               Fetched.Insert (Address, Held);
+            else
+               if not Queue.Seen (Address) then
+                  Queue.Put (Address);
+                  Keep_Fetching (Busy);
+               elsif Queue.Failed (Address) then
+                  Known.Include (Path, (others => <>));   --  it could not be fetched
+               end if;
+               return;   --  for now, its description
+            end if;
+         end;
       end if;
       if Known.Contains (Path) then
          F := Known.Element (Path);
@@ -506,7 +609,11 @@ package body Lector.Pictures is
             return;
          end if;
       end if;
-      Decode (Path, Full, F.Width, F.Height);
+      if Is_Web (Address) then
+         Decode_Held (Fetched.Element (Address), Full, F.Width, F.Height);
+      else
+         Decode (Path, Full, F.Width, F.Height);
+      end if;
       F.Ok := Full /= null and then F.Width >= 1 and then F.Height >= 1;
       Known.Include (Path, F);
       if not F.Ok then
@@ -522,9 +629,62 @@ package body Lector.Pictures is
       Ok := True;
    end Load;
 
+   procedure Free is new Ada.Unchecked_Deallocation (Coverage, Coverage_Access);
+
+   --  A new document: fetching is off again, and what the web gave the
+   --  last one leaves memory.
+   procedure Forget_Web is
+      Gone : String_Sets.Set;
+   begin
+      Allowed := False;
+      Asked.Clear;
+      Queue.Forget;
+      for Data of Fetched loop
+         declare
+            Old : Bytes_Access := Data;
+         begin
+            Free (Old);
+         end;
+      end loop;
+      Fetched.Clear;
+      for C in Known.Iterate loop
+         if Is_Web (Fact_Maps.Key (C)) then
+            Gone.Include (Fact_Maps.Key (C));
+         end if;
+      end loop;
+      for Name of Gone loop
+         Known.Delete (Name);
+      end loop;
+      Gone.Clear;
+      for C in Kept.Iterate loop
+         declare
+            K : constant String := Scaled_Maps.Key (C);
+            Colon : Natural := 0;
+         begin
+            for I in K'Range loop
+               if K (I) = ':' then
+                  Colon := I;
+                  exit;
+               end if;
+            end loop;
+            if Is_Web (K (Colon + 1 .. K'Last)) then
+               Gone.Include (K);
+            end if;
+         end;
+      end loop;
+      for K of Gone loop
+         declare
+            Old : Coverage_Access := Kept.Element (K).Pixels;
+         begin
+            Free (Old);
+            Kept.Delete (K);
+         end;
+      end loop;
+   end Forget_Web;
+
    procedure Draw (C : in out Tabula.Canvases.Canvas; X, Y : Integer; Folder, Address : String; W : Positive) is
       Path : constant String :=
-        (if Is_Local (Address) then Path_Of (Folder, Address) elsif Is_Web (Address) then Web_File (Address) else "");
+        (if Is_Local (Address) then Path_Of (Folder, Address) elsif Is_Web (Address) then Address else "");
       K    : constant String := Key (W, Path);
    begin
       if Path /= "" and then (Allowed or else not Is_Web (Address)) and then Kept.Contains (K) then
