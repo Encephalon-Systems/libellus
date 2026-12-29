@@ -1,6 +1,7 @@
 with Libellus.Entities;
 with Libellus.Markup;
 with Libellus.UTF8;
+with Lector.Pictures;
 
 package body Lector.Pages is
 
@@ -41,6 +42,11 @@ package body Lector.Pages is
 
    function Look (P : in out Page) return access Style is (P.Looks);
    function Laid_Width (P : Page) return Natural is (P.Laid_Width);
+
+   procedure Set_Folder (P : in out Page; Folder : String) is
+   begin
+      P.Folder := To_Unbounded_String (Folder);
+   end Set_Folder;
 
    procedure Forget_Layout (P : in out Page) is
    begin
@@ -123,7 +129,7 @@ package body Lector.Pages is
          return;
       end if;
       for I of P.Items loop
-         if I.Kind in Text | Keep and then I.H > 0 then
+         if I.Kind in Text | Keep | Picture and then I.H > 0 then
             Raw.Append (Band'(I.Y, I.Y + I.H, 0));
          end if;
       end loop;
@@ -145,7 +151,7 @@ package body Lector.Pages is
          end;
       end loop;
       for I of P.Items loop
-         if I.Kind = Text then
+         if I.Kind in Text | Picture then   --  moved whole
             I.Y := I.Y + Shift_Above (I.Y);
          else
             declare
@@ -325,6 +331,8 @@ package body Lector.Pages is
          Libellus.Inlines.Unescape (Raw, Plain, Last);
          return To_Unbounded_String (Plain (1 .. Last));
       end Destination;
+
+      Caption : Boolean := False;   --  Flow writes a picture's description, as its caption
 
       --  The inlines of block Id in a column at X, W wide: words are pieces
       --  of one or more looks (a bold half and a plain one), and a line is
@@ -699,7 +707,10 @@ package body Lector.Pages is
                   when Emphasis => Slanted := (if Entering then Slanted + 1 else Slanted - 1);
                   when Strong   => Thick := (if Entering then Thick + 1 else Thick - 1);
                   when Libellus.Inlines.Link | Image =>
-                     if Entering then
+                     if N.Kind = Image and then Caption then
+                        --  Under its picture: the description alone, slanted.
+                        Slanted := (if Entering then Slanted + 1 else Slanted - 1);
+                     elsif Entering then
                         --  A picture in a link leads where the link does.
                         if Link = 0 then
                            P.Links.Append (Destination (N));
@@ -883,7 +894,42 @@ package body Lector.Pages is
             when Paragraph =>
                --  Nothing but link reference definitions: not shown.
                if Id not in Text.Hidden'Range or else not Text.Hidden (Id) then
-                  Flow (Id, Body_Size, Heavy => False, X => X, W => W);
+                  declare
+                     use Libellus.Inlines;
+                     Root : constant Inline_Id := (if Id in Text.Root_Of'Range then Text.Root_Of (Id) else No_Inline);
+                     Pic  : Inline_Id := No_Inline;
+                     PW, PH : Natural := 0;
+                     Ok   : Boolean := False;
+                  begin
+                     --  A picture alone in its paragraph is drawn, its description under it.
+                     if Root in Text.Nodes'Range and then Text.Nodes (Root).First_Child in Text.Nodes'Range
+                       and then Text.Nodes (Text.Nodes (Root).First_Child).Kind = Image
+                       and then Text.Nodes (Text.Nodes (Root).First_Child).Next = No_Inline
+                     then
+                        Pic := Text.Nodes (Root).First_Child;
+                        declare
+                           Address : constant String := To_String (Destination (Text.Nodes (Pic)));
+                        begin
+                           Lector.Pictures.Load (To_String (P.Folder), Address, W, PW, PH, Ok);
+                           --  On sheets, a picture fits one.
+                           if Ok and then P.Sheet_Step > 0 and then PH > P.Sheet_Text and then P.Sheet_Text > 0 then
+                              Lector.Pictures.Load
+                                (To_String (P.Folder), Address,
+                                 Positive'Max (1, Natural (Long_Long_Integer (PW) * Long_Long_Integer (P.Sheet_Text)
+                                                           / Long_Long_Integer (PH))),
+                                 PW, PH, Ok);
+                           end if;
+                           if Ok and then PW > 0 then
+                              Add ((Kind => Picture, X => X + (W - PW) / 2, Y => Y, W => PW, H => PH,
+                                    Words => To_Unbounded_String (Address), others => <>));
+                              Y := Y + PH + Gap / 2;
+                           end if;
+                        end;
+                     end if;
+                     Caption := Ok;
+                     Flow (Id, Body_Size, Heavy => False, X => X, W => W);
+                     Caption := False;
+                  end;
                   Y := Y + (if Tight then Gap / 3 else Gap);
                end if;
             when Heading =>
@@ -1424,6 +1470,10 @@ package body Lector.Pages is
                      Paint_Rect (X, Y, I.W, I.H, I.Paint);
                   when Keep =>
                      null;
+                  when Picture =>
+                     if I.W > 0 then
+                        Lector.Pictures.Draw (C, X, Y, To_String (P.Folder), To_String (I.Words), I.W);
+                     end if;
                   when Box =>
                      Paint_Rect (X, Y, I.W, I.H, I.Paint);
                      Paint_Rect (X, Y, I.W, P.Looks.Unit, Th.Line);

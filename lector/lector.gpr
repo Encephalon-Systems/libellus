@@ -4,6 +4,7 @@
 --  (../tabula, ../fenestra) and the system's SDL3, FreeType and fontconfig.
 with "../libellus.gpr";
 with "../../tabula/tabula.gpr";
+with "../../pictura/pictura.gpr";
 
 project Lector is
    for Source_Dirs use ("src");

@@ -54,6 +54,8 @@ with Tabula.Fonts;          use Tabula.Fonts;
 with Tabula.Widgets;        use Tabula.Widgets;
 with Tabula.Windows;        use Tabula.Windows;
 with Lector.Pages;          use Lector.Pages;
+with Lector.Asking;
+with Lector.Pictures;
 with Lector.Tree;
 use type Lector.Tree.Row_Kind;
 with Scriptor.Buffers;      use Scriptor.Buffers;
@@ -106,6 +108,11 @@ procedure Scriptor.Main is
    P     : Page;
    Mono  : Font;
    C     : Canvas;
+
+   --  Pictures on the web: fetched only if the writer says so, for each document.
+   Web_Box      : Lector.Asking.Box;
+   Web_Answered : Boolean := False;
+   Seen_Arrived : Natural := 0;
 
    Show_Files : Boolean := Option ("--no-files") = 0;
    In_Files   : Boolean := False;
@@ -275,6 +282,10 @@ procedure Scriptor.Main is
          Note_Is := To_Unbounded_String ("A new document: Ctrl+S makes it");
       end if;
       Path := To_Unbounded_String (Full);
+      Set_Folder (P, Ada.Directories.Containing_Directory (Full) & "/");
+      Lector.Pictures.Forget_Web;
+      Web_Answered := False;
+      Web_Box.Open := False;
       Top_Line := 1;
       Left_Px := 0;
       Scroll := 0;
@@ -1031,7 +1042,7 @@ procedure Scriptor.Main is
       end loop;
    end Draw_Menu;
 
-   procedure Screen is
+   procedure Screen_Under is
       Look   : constant access Style := Lector.Pages.Look (P);
       Bars   : constant Positive := Bar_Height (Look.all);
       All_Of : constant Rect := C.Bounds;
@@ -1206,6 +1217,25 @@ procedure Scriptor.Main is
             then "Line" & Positive'Image (Line_Of (B, Cursor (B)))
                  & ", column" & Natural'Image (Column_Of (B, Cursor (B)) + 1)
             else Words_In (Scriptor.Buffers.Text (B))));
+   end Screen_Under;
+
+   function Web_Question return String is
+      N : constant Natural := Lector.Pictures.Web_Asked;
+   begin
+      return "This document shows" & (if N = 1 then " a picture" else Natural'Image (N) & " pictures")
+        & " from the web. Fetching " & (if N = 1 then "it" else "them") & " lets the sites "
+        & (if N = 1 then "it is" else "they are") & " on see your address and when you read this."
+        & " Fetch " & (if N = 1 then "it" else "them") & " for this document?";
+   end Web_Question;
+
+   --  The screen, and over it the question about pictures on the web.
+   procedure Screen is
+   begin
+      Screen_Under;
+      if not Web_Answered and then Lector.Pictures.Web_Asked > 0 and then not Web_Box.Open then
+         Lector.Asking.Ask (Web_Box);
+      end if;
+      Lector.Asking.Draw (Web_Box, Look (P).all, C, "PICTURES ON THE WEB", Web_Question, "Fetch pictures", "Not now");
    end Screen;
 
    ------------------------------------------------------------- keys
@@ -1258,6 +1288,26 @@ procedure Scriptor.Main is
       if E.Kind = Pointer_Moved then
          Pointer_X := E.X;   --  also while a menu is open: for the pointer's look
          Pointer_Y := E.Y;
+      end if;
+      if Web_Box.Open then
+         declare
+            Said : Lector.Asking.Answer;
+         begin
+            Lector.Asking.Handle (Web_Box, E, Said);
+            case Said is
+               when Lector.Asking.Yes =>
+                  Lector.Pictures.Allow_Web (True);
+                  Web_Answered := True;
+                  Forget_Layout (P);
+               when Lector.Asking.No =>
+                  Web_Answered := True;
+               when Lector.Asking.None =>
+                  if E.Kind = Close then
+                     Quit (Leave);
+                  end if;
+            end case;
+         end;
+         return;
       end if;
       if E.Kind in Key_Press | Typed | Button_Down then
          Note_Is := Null_Unbounded_String;
@@ -1817,6 +1867,15 @@ begin
             if Wanted /= Size then
                Size := Wanted;
                Prepare_Fonts (Size);
+            end if;
+         end;
+         declare
+            Busy : Boolean;
+         begin
+            Lector.Pictures.Keep_Fetching (Busy);
+            if Lector.Pictures.Arrived /= Seen_Arrived then
+               Seen_Arrived := Lector.Pictures.Arrived;
+               Forget_Layout (P);   --  a picture came: lay the page out with it
             end if;
          end;
          Fit (Win, C);

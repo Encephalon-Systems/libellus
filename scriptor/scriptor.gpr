@@ -4,6 +4,7 @@
 --  file tree (../lector/src), so the two draw a document the same way.
 with "../libellus.gpr";
 with "../../tabula/tabula.gpr";
+with "../../pictura/pictura.gpr";
 
 project Scriptor is
    for Source_Dirs use ("src", "../lector/src");

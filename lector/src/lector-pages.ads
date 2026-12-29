@@ -4,7 +4,9 @@
 --  be drawn and saved for a test.
 --
 --  Nothing in the document runs, and nothing is fetched. Raw HTML is shown
---  as text, a picture as its description; a link is only shown, and
+--  as text; a picture alone in its paragraph is drawn, from a file beside
+--  the document (Lector.Pictures), with its description under it, and any
+--  other picture is shown as its description; a link is only shown, and
 --  Link_At says where it leads. The exception is the few tags a CommonMark
 --  document uses for what Markdown has no syntax for (Libellus.Markup):
 --  a table is drawn as a table, <sub> and <sup> as small letters, a
@@ -33,6 +35,10 @@ package Lector.Pages is
                       Text : Libellus.Inlines.Content; Width : Positive);
 
    function Laid_Width (P : Page) return Natural;   --  0 until laid out
+
+   --  The folder the document is in, with its final '/': a picture's
+   --  address is read from there. Takes effect at the next Lay_Out.
+   procedure Set_Folder (P : in out Page; Folder : String);
 
    --  The colours the page is drawn in: Institutional unless set.
    procedure Set_Theme (P : in out Page; T : Theme);
@@ -103,7 +109,8 @@ private
    type Font_Table is array (Size, Cut) of Font;
 
    --  Keep: not drawn; what it covers goes onto one sheet whole (a table's row).
-   type Mark_Kind is (Text, Fill_Rect, Box, Keep);
+   --  Picture: Words is its address, W by H the size Lector.Pictures gave.
+   type Mark_Kind is (Text, Fill_Rect, Box, Keep, Picture);
 
    --  One thing drawn on the page.
    type Mark is record
@@ -144,6 +151,7 @@ private
       Checkboxes : Checkbox_Vectors.Vector;
       Sources    : Source_Vectors.Vector;
       Source     : Unbounded_String;   --  what was laid out
+      Folder     : Unbounded_String;   --  Set_Folder's
       Laid_Width : Natural := 0;
       Height     : Natural := 0;
       Colours    : Theme := Institutional;

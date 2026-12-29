@@ -31,6 +31,8 @@ with Tabula.Windows;        use Tabula.Windows;
 with Lector.Tree;
 use type Lector.Tree.Row_Kind;
 with Lector.Pages;          use Lector.Pages;
+with Lector.Asking;
+with Lector.Pictures;
 
 procedure Lector.Main is
 
@@ -83,6 +85,12 @@ procedure Lector.Main is
    Files_Area : Rect := (0, 0, 0, 0);
    Pointer_X, Pointer_Y : Integer := -1;
 
+   --  Pictures on the web: fetched only if the reader says so, for each document.
+   Web_Box      : Lector.Asking.Box;
+   Web_Answered : Boolean := False;
+   Seen_Arrived : Natural := 0;
+   Fetch_Wait   : Boolean := False;   --  a picture is coming: look again soon
+
    procedure Read_Into (Name : String) is
       package SIO renames Ada.Streams.Stream_IO;
       F    : SIO.File_Type;
@@ -127,6 +135,10 @@ procedure Lector.Main is
          Libellus.Inlines.Read (S, D.all, Text.all);
       end;
       Path := To_Unbounded_String (Ada.Directories.Full_Name (Name));
+      Set_Folder (P, Ada.Directories.Containing_Directory (To_String (Path)) & "/");
+      Lector.Pictures.Forget_Web;
+      Web_Answered := False;
+      Web_Box.Open := False;
       Problem := Null_Unbounded_String;
       Scroll := 0;
       Forget_Layout (P);
@@ -167,6 +179,15 @@ procedure Lector.Main is
 
    function Shown_Name return String
    is (if Length (Path) = 0 then "" else Ada.Directories.Simple_Name (To_String (Path)));
+
+   function Web_Question return String is
+      N : constant Natural := Lector.Pictures.Web_Asked;
+   begin
+      return "This document shows" & (if N = 1 then " a picture" else Natural'Image (N) & " pictures")
+        & " from the web. Fetching " & (if N = 1 then "it" else "them") & " lets the sites "
+        & (if N = 1 then "it is" else "they are") & " on see your address and when you read this."
+        & " Fetch " & (if N = 1 then "it" else "them") & " for this document?";
+   end Web_Question;
 
    --  The note on the status bar.
    function Note return String is
@@ -251,6 +272,10 @@ procedure Lector.Main is
            (if Length (Leads) > 0 then "Leads to " & To_String (Leads) else Note),
            (if D /= null and then Height (P) > Shown
             then Natural'Image (100 * Natural'Min (Height (P), Scroll + Shown) / Height (P)) & "%" else ""));
+      if not Web_Answered and then Lector.Pictures.Web_Asked > 0 and then not Web_Box.Open then
+         Lector.Asking.Ask (Web_Box);
+      end if;
+      Lector.Asking.Draw (Web_Box, Look.all, C, "PICTURES ON THE WEB", Web_Question, "Fetch pictures", "Not now");
    end Screen;
 
    procedure Move (By : Integer) is
@@ -262,6 +287,24 @@ procedure Lector.Main is
 
    procedure Handle (E : Event; Leave : in out Boolean) is
    begin
+      if Web_Box.Open then
+         declare
+            Said : Lector.Asking.Answer;
+         begin
+            Lector.Asking.Handle (Web_Box, E, Said);
+            case Said is
+               when Lector.Asking.Yes =>
+                  Lector.Pictures.Allow_Web (True);
+                  Web_Answered := True;
+                  Forget_Layout (P);
+               when Lector.Asking.No =>
+                  Web_Answered := True;
+               when Lector.Asking.None =>
+                  Leave := E.Kind = Close;
+            end case;
+         end;
+         return;
+      end if;
       case E.Kind is
          when Close => Leave := True;
          when Pointer_Moved =>
@@ -452,12 +495,22 @@ begin
                Step := Look (P).Regular.Line_Height;
             end if;
          end;
+         declare
+            Busy : Boolean;
+         begin
+            Lector.Pictures.Keep_Fetching (Busy);
+            Fetch_Wait := Busy;
+            if Lector.Pictures.Arrived /= Seen_Arrived then
+               Seen_Arrived := Lector.Pictures.Arrived;
+               Forget_Layout (P);   --  a picture came: lay the page out with it
+            end if;
+         end;
          Fit (Win, C);
          Screen;
          Show (Win, C);
          Frames := Frames - 1;
          declare
-            E : Event := Next (Win, (if Frames < Natural'Last then 0.05 else 60.0));
+            E : Event := Next (Win, (if Frames < Natural'Last then 0.05 elsif Fetch_Wait then 0.25 else 60.0));
          begin
             while E.Kind /= Nothing and then not Leave loop
                Handle (E, Leave);
