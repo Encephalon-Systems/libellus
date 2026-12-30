@@ -1,13 +1,14 @@
 # The `.mdeb` book format
 
-Version 1.0 (draft, 2026-12-28)
+Version 1.0 (draft, 2026-12-28; pipe tables, 2026-12-30)
 
 An `.mdeb` book is a folder of Markdown files, or the same folder in a
 `.zip` archive. It takes the idea of Segmark's folder books but is not
-Segmark's format, and does not aim to be: every file is plain CommonMark
-0.31.2 and nothing else, so that any CommonMark parser reads it.
-What GitHub Flavored Markdown adds (tables, strikethrough, task lists)
-is written as HTML, which every CommonMark viewer passes through. A book must read
+Segmark's format, and does not aim to be: every file is CommonMark
+0.31.2 with the one extension nearly every Markdown viewer reads, the
+pipe tables of GitHub Flavored Markdown. What else GitHub Flavored
+Markdown adds (strikethrough, task lists) is written as HTML, which every
+CommonMark viewer passes through; so may a table be. A book must read
 correctly in any Markdown viewer, a web host's file browser or a plain
 text editor. Software that knows the format adds order, a table of
 contents and a cover, but no meaning.
@@ -16,15 +17,10 @@ The words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
 ## 1. Forms
 
-<table>
-<thead>
-<tr><th>Form</th><th>Name</th><th>What it is</th></tr>
-</thead>
-<tbody>
-<tr><td>Folder</td><td><code>the-book.mdeb/</code></td><td>The book's files, as below</td></tr>
-<tr><td>Zip archive</td><td><code>the-book.mdeb.zip</code></td><td>The folder's contents in a zip file (section 7)</td></tr>
-</tbody>
-</table>
+| Form        | Name                | What it is                                      |
+| ----------- | ------------------- | ----------------------------------------------- |
+| Folder      | `the-book.mdeb/`    | The book's files, as below                      |
+| Zip archive | `the-book.mdeb.zip` | The folder's contents in a zip file (section 7) |
 
 A reader MUST read both the same way: the same book, in the same order,
 with the same text. Other archives (7z, tar, rar) are not `.mdeb` books.
@@ -120,35 +116,33 @@ so it is also a working table of contents in any viewer:
 
 ## 5. `metadata.md`
 
-A heading and one HTML table of two columns, `Field` and `Value`, a row
-to a line:
+A heading and one table of two columns, `Field` and `Value`, a row to
+a line; a pipe table, as here, unless the book was written with an HTML
+one:
 
 ```markdown
 # Metadata
 
-<table>
-<thead>
-<tr><th>Field</th><th>Value</th></tr>
-</thead>
-<tbody>
-<tr><td>Format</td><td>mdeb 1.0</td></tr>
-<tr><td>Identifier</td><td>urn:uuid:6f1c2a4e-8b7d-4e21-9c3a-0d5e7f9a1b2c</td></tr>
-<tr><td>Title</td><td>The Road Home</td></tr>
-<tr><td>Author</td><td>A. N. Author</td></tr>
-<tr><td>Language</td><td>en</td></tr>
-<tr><td>Date</td><td>2026-12-28</td></tr>
-<tr><td>Licence</td><td>CC BY 4.0</td></tr>
-<tr><td>Publisher</td><td>Encephalon Systems</td></tr>
-<tr><td>Subject</td><td>Fiction</td></tr>
-<tr><td>Series</td><td>The Long Roads; 2</td></tr>
-<tr><td>Version</td><td>1.0</td></tr>
-</tbody>
-</table>
+| Field      | Value                                         |
+| ---------- | --------------------------------------------- |
+| Format     | mdeb 1.0                                      |
+| Identifier | urn:uuid:6f1c2a4e-8b7d-4e21-9c3a-0d5e7f9a1b2c |
+| Title      | The Road Home                                 |
+| Author     | A. N. Author                                  |
+| Language   | en                                            |
+| Date       | 2026-12-28                                    |
+| Licence    | CC BY 4.0                                     |
+| Publisher  | Encephalon Systems                            |
+| Subject    | Fiction                                       |
+| Series     | The Long Roads; 2                             |
+| Version    | 1.0                                           |
 ```
 
-- The table is the first `<table>` in the file. A cell holds plain text:
-  the character references `&amp;`, `&lt;` and `&gt;` are read, and any
-  other tag in a cell is a mistake a reader SHOULD report.
+- The table is the first table in the file: a pipe table, or an HTML
+  `<table>` (as books written before pipe tables have it). A reader MUST
+  read both. A cell holds plain text: a pipe in a value is written `\|`;
+  the character references `&amp;`, `&lt;` and `&gt;` are read; any
+  Markdown or tag in a cell is a mistake a reader SHOULD report.
 - `Format`, `Identifier` and `Title` are REQUIRED at the top. Every
   other field is optional.
 - `Format` names the format and the version of this document the book
@@ -170,29 +164,24 @@ to a line:
 Each field is a Dublin Core term (ISO 15836, DCMI Metadata Terms), so a
 library catalogue can take a book's metadata as it is:
 
-<table>
-<thead>
-<tr><th>Field</th><th>Dublin Core</th><th>Notes</th></tr>
-</thead>
-<tbody>
-<tr><td>Format</td><td><code>dcterms:conformsTo</code></td><td><code>mdeb 1.0</code></td></tr>
-<tr><td>Identifier</td><td><code>dcterms:identifier</code></td><td></td></tr>
-<tr><td>Title</td><td><code>dcterms:title</code></td><td></td></tr>
-<tr><td>Author</td><td><code>dcterms:creator</code></td><td>one row for each</td></tr>
-<tr><td>Contributor</td><td><code>dcterms:contributor</code></td><td>an editor, a translator, an illustrator</td></tr>
-<tr><td>Language</td><td><code>dcterms:language</code></td><td></td></tr>
-<tr><td>Date</td><td><code>dcterms:date</code></td><td>of this version</td></tr>
-<tr><td>Created</td><td><code>dcterms:created</code></td><td>of the first</td></tr>
-<tr><td>Licence</td><td><code>dcterms:license</code></td><td></td></tr>
-<tr><td>Rights</td><td><code>dcterms:rights</code></td><td>a statement, where a licence is not enough</td></tr>
-<tr><td>Publisher</td><td><code>dcterms:publisher</code></td><td></td></tr>
-<tr><td>Subject</td><td><code>dcterms:subject</code></td><td>one row for each</td></tr>
-<tr><td>Description</td><td><code>dcterms:description</code></td><td>a short summary; a longer one goes under the table</td></tr>
-<tr><td>Source</td><td><code>dcterms:source</code></td><td>what the book was made from</td></tr>
-<tr><td>Series</td><td><code>dcterms:isPartOf</code></td><td>the series' name, then <code>;</code> and the book's number in it</td></tr>
-<tr><td>Version</td><td><code>dcterms:hasVersion</code></td><td></td></tr>
-</tbody>
-</table>
+| Field       | Dublin Core           | Notes                                                  |
+| ----------- | --------------------- | ------------------------------------------------------ |
+| Format      | `dcterms:conformsTo`  | `mdeb 1.0`                                             |
+| Identifier  | `dcterms:identifier`  |                                                        |
+| Title       | `dcterms:title`       |                                                        |
+| Author      | `dcterms:creator`     | one row for each                                       |
+| Contributor | `dcterms:contributor` | an editor, a translator, an illustrator                |
+| Language    | `dcterms:language`    |                                                        |
+| Date        | `dcterms:date`        | of this version                                        |
+| Created     | `dcterms:created`     | of the first                                           |
+| Licence     | `dcterms:license`     |                                                        |
+| Rights      | `dcterms:rights`      | a statement, where a licence is not enough             |
+| Publisher   | `dcterms:publisher`   |                                                        |
+| Subject     | `dcterms:subject`     | one row for each                                       |
+| Description | `dcterms:description` | a short summary; a longer one goes under the table     |
+| Source      | `dcterms:source`      | what the book was made from                            |
+| Series      | `dcterms:isPartOf`    | the series' name, then `;` and the book's number in it |
+| Version     | `dcterms:hasVersion`  |                                                        |
 
 A field not in this table is the book's own and has no Dublin Core term.
 
@@ -200,28 +189,41 @@ YAML front matter (`---` … `---`) MUST NOT be used, in `metadata.md` or
 anywhere else: it is not CommonMark, and a plain viewer shows it as a
 horizontal rule and stray text.
 
-A folder's own `metadata.md` uses the same HTML table, usually with only a
+A folder's own `metadata.md` uses the same table, usually with only a
 `Title`.
 
 ## 6. The text
 
 - Every `.md` file MUST be UTF-8, without a byte-order mark, with LF or
   CRLF line endings, and SHOULD end with a newline.
-- The Markdown is CommonMark 0.31.2. Nothing else: no GFM pipe tables
-  or `~~strikethrough~~`, no `==highlight==` and no other Segmark
-  extension.
-- What CommonMark cannot write is written as HTML, which a plain viewer
+- The Markdown is CommonMark 0.31.2 and the pipe tables of GitHub
+  Flavored Markdown (its spec, 0.29, section 4.10). Nothing else: no
+  `~~strikethrough~~`, no `==highlight==` and no other Segmark extension.
+- A table SHOULD be a pipe table:
+
+  ```markdown
+  | Planet  | Moons | Distance (AU) |
+  | :------ | :---: | ------------: |
+  | Earth   | 1     | 1.00          |
+  ```
+
+  A colon in the delimiter row aligns a column (left, centre, right), a
+  cell holds inline Markdown, and a pipe in a cell is written `\|`. A
+  table a pipe table cannot write (a cell of several paragraphs, or a
+  list) MAY be HTML, and an HTML table stays a table: a reader MUST draw
+  both.
+- What these cannot write is written as HTML, which a plain viewer
   still shows sensibly. A reader SHOULD draw at least these tags:
-  `<table>`, `<thead>`, `<tbody>`, `<tr>`, `<th>`, `<td>` for tables;
+  `<table>`, `<thead>`, `<tbody>`, `<tr>`, `<th>`, `<td>` for HTML tables;
   `<s>` for strikethrough (text no longer accurate, left to be seen),
   and `<del>` and `<ins>` for text deleted or inserted in an edit;
   `<mark>` for highlight; `<u>`, `<sub>`,
   `<sup>`, `<br>`; `<input type="checkbox" disabled>` (with `checked`
   or not) for a task in a list. A reader MUST NOT run scripts, and
   SHOULD show HTML it does not draw as text.
-- Inside a table cell, emphasis and links are HTML too (`<em>`,
+- Inside an HTML table's cell, emphasis and links are HTML too (`<em>`,
   `<strong>`, `<a href="…">`): CommonMark does not read Markdown inside
-  an HTML block.
+  an HTML block. A pipe table's cells are Markdown.
 - A chapter's title is its first level-one heading (`#`), or the name
   of section 3 when it has none.
 - Links between chapters and to media are relative to the file they are
@@ -294,9 +296,9 @@ hello.mdeb/
 This format is not compatible with Segmark's and is not meant to be. The
 differences, for anyone moving a book across:
 
-- CommonMark only, with GFM's features written as HTML: Segmark's own
-  Markdown extensions are not used.
-- `metadata.md` is an HTML table of Dublin Core fields, never front matter, and
+- CommonMark and GFM's pipe tables only, GFM's other features written as
+  HTML: Segmark's own Markdown extensions are not used.
+- `metadata.md` is a table of Dublin Core fields, never front matter, and
   names its format version and an identifier.
 - `contents.md`, when present, gives the order.
 - The text is in `book/` (Segmark also accepted `content/`, `chapters/`

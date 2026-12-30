@@ -1,7 +1,8 @@
 --  The block structure of a CommonMark document (the spec's part 4 and 5):
 --  paragraphs, headings, thematic breaks, code blocks, HTML blocks, block
---  quotes, lists and list items, as a tree in two arrays (nodes and content
---  lines), with no pointers. Inline content stays as lines of the source,
+--  quotes, lists and list items, and the pipe tables of GitHub Flavored
+--  Markdown (on unless Tables is False), as a tree in two arrays (nodes and
+--  content lines), with no pointers. Inline content stays as lines of the source,
 --  for Libellus.Inlines to read.
 --
 --  The parse follows the spec's appendix ("A parsing strategy"): each line
@@ -15,7 +16,7 @@ package Libellus.Blocks with SPARK_Mode is
    type Line_Id is new Natural;
 
    type Block_Kind is
-     (Root, Block_Quote, List, Item, Paragraph, Heading, Thematic_Break, Code_Block, HTML_Block);
+     (Root, Block_Quote, List, Item, Paragraph, Heading, Thematic_Break, Code_Block, HTML_Block, Pipe_Table);
 
    --  A content line: Spaces columns of space (from a tab only partly used
    --  by a container), then Source (First .. Last), empty when Last < First.
@@ -60,7 +61,20 @@ package Libellus.Blocks with SPARK_Mode is
       Tight         : Boolean := True;
       Marker_Offset : Natural := 0;
       Padding       : Natural := 0;
+      --  Pipe_Table: how many columns its header row has. Its content lines
+      --  are its rows: the header row, the delimiter row, then the body
+      --  rows (Libellus.Pipe_Tables reads their cells).
+      Columns       : Natural := 0;
+      --  Pipe_Table: how many empty cells its short rows were given; past
+      --  Max_Filled_Cells it takes no more rows (cmark-gfm's guard against
+      --  a table that would be mostly padding).
+      Filled        : Natural := 0;
+      --  Paragraph: a delimiter row under it did not match its last line.
+      --  As in cmark-gfm, it then never becomes a table.
+      Table_Tried   : Boolean := False;
    end record;
+
+   Max_Filled_Cells : constant := 16#8_0000#;
 
    type Node_Array is array (Node_Id range <>) of Node;
    type Line_Array is array (Line_Id range <>) of Line;
@@ -85,8 +99,10 @@ package Libellus.Blocks with SPARK_Mode is
 
    --  Read Source into D. The root is node 1 (of kind Root). When D is too
    --  small or Source too long, D.Result says so, and D holds the blocks of
-   --  the lines read until then, every one closed.
-   procedure Parse (Source : String; D : in out Document)
+   --  the lines read until then, every one closed. With Tables False, the
+   --  document is read as strict CommonMark: no pipe tables. (Tables change
+   --  none of the CommonMark spec's 652 examples.)
+   procedure Parse (Source : String; D : in out Document; Tables : Boolean := True)
    with Pre  => D.Max_Nodes >= 1 and then D.Max_Lines < Line_Id'Last and then D.Max_Nodes < Node_Id'Last,
         Post => Valid (D) and then D.Count >= 1;
 

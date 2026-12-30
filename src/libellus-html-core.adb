@@ -1,4 +1,5 @@
 with Libellus.Classes; use Libellus.Classes;
+with Libellus.Pipe_Tables;
 with Libellus.UTF8;
 
 package body Libellus.HTML.Core with SPARK_Mode is
@@ -252,6 +253,49 @@ package body Libellus.HTML.Core with SPARK_Mode is
          Cur      : Inline_Id;
          Entering : Boolean := True;
          Alt      : Natural := 0;   --  how many images we are inside
+
+         --  In a pipe table: its columns, the row's cells so far, and the
+         --  delimiter row (Delim (Delim_At ..) its cells not yet read), from
+         --  which each cell takes its alignment.
+         Is_Table : constant Boolean := Block in D.Nodes'Range and then D.Nodes (Block).Kind = Pipe_Table;
+         Columns  : constant Natural := (if Is_Table then D.Nodes (Block).Columns else 0);
+         Column   : Natural := 0;
+         Delim    : constant Line :=
+           (if Is_Table and then D.Nodes (Block).First_Line < Line_Id'Last
+              and then D.Nodes (Block).First_Line + 1 in D.Lines'Range
+            then D.Lines (D.Nodes (Block).First_Line + 1) else (Spaces => 0, First => 1, Last => 0));
+         Delim_At : Positive := 1;
+         In_Head  : Boolean := False;
+
+         --  The next cell's opening tag, with the alignment its column has.
+         procedure Open_Cell
+         with Pre => Into.Last <= Into.Capacity, Post => Into.Last <= Into.Capacity
+         is
+            CF    : Positive;
+            CL    : Natural;
+            Found : Boolean := False;
+            A     : Pipe_Tables.Alignment := Pipe_Tables.None;
+         begin
+            if Column < Natural'Last then
+               Column := Column + 1;
+            end if;
+            if Delim.First in Source'Range and then Delim.Last <= Source'Last and then Delim_At >= Source'First
+              and then Source'Last < Positive'Last
+            then
+               Pipe_Tables.Next_Cell (Source, Delim.Last, Delim_At, CF, CL, Found);
+               if Found then
+                  A := Pipe_Tables.Align_Of (Source, CF, CL);
+               end if;
+            end if;
+            Put (if In_Head then "<th" else "<td");
+            case A is
+               when Pipe_Tables.None   => null;
+               when Pipe_Tables.Left   => Put (" align=""left""");
+               when Pipe_Tables.Center => Put (" align=""center""");
+               when Pipe_Tables.Right  => Put (" align=""right""");
+            end case;
+            Put (">");
+         end Open_Cell;
       begin
          if Root not in C.Nodes'Range then
             return;
@@ -316,6 +360,20 @@ package body Libellus.HTML.Core with SPARK_Mode is
                            Put (""" alt=""");
                         end if;
                         Alt := (if Alt < Natural'Last then Alt + 1 else Alt);
+                     when Table_Row =>
+                        In_Head := N.Prev = No_Inline;
+                        if In_Head then
+                           Put ("<thead>" & ASCII.LF);
+                        elsif N.Prev in C.Nodes'Range and then C.Nodes (N.Prev).Prev = No_Inline then
+                           Put ("<tbody>" & ASCII.LF);
+                        end if;
+                        Put ("<tr>" & ASCII.LF);
+                        Column := 0;
+                        Delim_At := (if Delim.First in Source'Range and then Delim.Last <= Source'Last
+                                       and then Source'Last < Positive'Last
+                                     then Pipe_Tables.Row_Start (Source, Delim.First, Delim.Last) else 1);
+                     when Table_Cell =>
+                        Open_Cell;
                      when Raw_HTML =>
                         --  Safe output, and every alt text, write it as text.
                         if Pass_Raw_HTML and then Alt = 0 then
@@ -356,13 +414,28 @@ package body Libellus.HTML.Core with SPARK_Mode is
                            end if;
                            Put (" />");
                         end if;
+                     when Table_Cell =>
+                        Put (if In_Head then "</th>" & ASCII.LF else "</td>" & ASCII.LF);
+                     when Table_Row =>
+                        --  A row with fewer cells than the header: empty ones.
+                        for Missing in 1 .. (if Column < Columns then Columns - Column else 0) loop
+                           pragma Loop_Invariant (Into.Last <= Into.Capacity);
+                           Open_Cell;
+                           Put ("</td>" & ASCII.LF);
+                        end loop;
+                        Put ("</tr>" & ASCII.LF);
+                        if In_Head then
+                           Put ("</thead>" & ASCII.LF);
+                        elsif N.Next = No_Inline then
+                           Put ("</tbody>" & ASCII.LF);
+                        end if;
                      when others =>
                         null;
                   end case;
                end if;
                if Entering and then N.First_Child /= No_Inline then
                   Cur := N.First_Child;
-               elsif Entering and then N.Kind in Emphasis | Strong | Link | Image then
+               elsif Entering and then N.Kind in Emphasis | Strong | Link | Image | Table_Row | Table_Cell then
                   Entering := False;   --  empty: leave it next
                elsif N.Next /= No_Inline then
                   Cur := N.Next;
@@ -489,6 +562,14 @@ package body Libellus.HTML.Core with SPARK_Mode is
                      end if;
                   end loop;
                   Put ("</code></pre>");
+                  Cr;
+               end if;
+            when Pipe_Table =>
+               if Entering then
+                  Cr;
+                  Put ("<table>" & ASCII.LF);
+                  Put_Inlines (Id);
+                  Put ("</table>");
                   Cr;
                end if;
             when HTML_Block =>

@@ -1,8 +1,9 @@
 --  The few HTML tags a CommonMark document uses for what Markdown has no
---  syntax for (tables, strikethrough, task lists, highlight...), as
---  docs/mdeb.md lists them: recognised exactly, so that a reader can draw
---  what they mean. Every other tag, and these with any other attribute,
---  is not recognised, and stays text. Nothing here runs or fetches.
+--  syntax for (tables, strikethrough, task lists, highlight, audio and
+--  video...), as docs/mdeb.md lists them: recognised exactly, so that a
+--  reader can draw what they mean. Every other tag, and these with any
+--  other attribute, is not recognised, and stays text. Nothing here runs,
+--  fetches or plays.
 package Libellus.Markup with SPARK_Mode, Pure is
 
    type Tag_Name is
@@ -22,7 +23,14 @@ package Libellus.Markup with SPARK_Mode, Pure is
       Superscript,    --  sup
       Break,          --  br, with no closing tag
       Anchor,         --  a, with an href and nothing else
-      Checkbox);      --  input type="checkbox", with no closing tag
+      Checkbox,       --  input type="checkbox", with no closing tag
+      --  Media: audio and video (src, controls, loop, muted, autoplay,
+      --  preload, title; a video's poster, width, height too), and inside
+      --  them source (src, type; no closing tag). What is between a media
+      --  tag and its closing tag is its description. A reader never
+      --  fetches a media file from the web, and never starts one itself:
+      --  autoplay is read, and never acted on.
+      Audio, Video, Media_Source);
 
    subtype Structure is Tag_Name range Table .. Cell;
 
@@ -30,8 +38,8 @@ package Libellus.Markup with SPARK_Mode, Pure is
       Name    : Tag_Name := None;
       Closing : Boolean := False;
       Last    : Natural := 0;         --  where its '>' is
-      --  An anchor's href, as written (entities not read): S (Href_First
-      --  .. Href_Last), empty when the tag is not an anchor.
+      --  An anchor's href, or a media tag's src, as written (entities not
+      --  read): S (Href_First .. Href_Last), empty when there is none.
       Href_First : Positive := 1;
       Href_Last  : Natural := 0;
       Checked : Boolean := False;     --  a checkbox's

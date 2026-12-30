@@ -2,7 +2,8 @@
 
 Pictures from Wikimedia Commons, for testing how pictures are read and
 shown: five JPEG photographs first, then two files for each other codec
-Pictura reads (PNG, TIFF, GIF still and animated, WebP lossless and lossy).
+Pictura reads (PNG still and animated, TIFF, GIF still and animated, WebP
+lossless, lossy and animated).
 Their authors and licences are in [CREDITS.md](CREDITS.md).
 
 ## A lone hiker on a rock above forested mountains
@@ -32,6 +33,14 @@ Their authors and licences are in [CREDITS.md](CREDITS.md).
 ## PNG: the Hall effect
 
 ![A diagram of the Hall effect in a conducting plate](hall_effect.png "Peo, CC BY-SA 3.0")
+
+## PNG, animated (APNG): Euler angles
+
+![A sphere turned about three axes in turn, its axes drawn as arrows](euler_angles.png "Juansempere and Leonel Sohns, CC BY-SA 4.0")
+
+## PNG, animated (APNG): Schrödinger's cat in its box
+
+![A black cat in a box beside a radiation sign, a hammer and a poison sign](cat_box.png "Christian Schirm, CC0")
 
 ## TIFF: a cervical vertebra, with alpha, LZW
 
@@ -76,6 +85,14 @@ Their authors and licences are in [CREDITS.md](CREDITS.md).
 ## WebP, lossy: the Advanced LIGO noise curve
 
 ![A chart of the Advanced LIGO detector's noise against frequency](ligo.webp "Stefan L. Danilishin, Farid Ya. Khalili, Haixing Miao, CC BY-SA 4.0")
+
+## WebP, animated: a clock
+
+![A plain clock face whose hands go round](clock.webp "HFWMan, CC BY-SA 4.0")
+
+## WebP, animated: the mechanism of an old Gatling gun
+
+![A Gatling gun's barrels turning as spent cases fly out](gatling_gun.webp "Gareth Fowler, CC0")
 
 ## A picture inside a link
 

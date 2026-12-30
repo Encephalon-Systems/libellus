@@ -2,6 +2,7 @@ with Libellus.Case_Fold_Table;
 with Libellus.Classes;  use Libellus.Classes;
 with Libellus.Entities;
 with Libellus.Link_Syntax; use Libellus.Link_Syntax;
+with Libellus.Pipe_Tables;
 with Libellus.Tags;
 with Libellus.UTF8;
 
@@ -1322,6 +1323,76 @@ package body Libellus.Inlines with SPARK_Mode is
          end loop;
       end Copy;
 
+      --  A pipe table's rows and their cells, each cell's inlines read from
+      --  its text with a backslash before a pipe left out (cmark-gfm does
+      --  so even in a code span).
+      procedure Read_Table (B : Node_Id)
+      with Pre  => Sound and then B in D.Nodes'Range and then Source'Last < Positive'Last,
+           Post => Sound
+      is
+         N    : constant Node := D.Nodes (B);
+         Root : Inline_Id;
+      begin
+         New_Node (Container, 1, 0, Root);
+         if Root = No_Inline or else B not in C.Root_Of'Range then
+            return;
+         end if;
+         C.Root_Of (B) := Root;
+         for K in N.First_Line .. N.Last_Line loop
+            pragma Loop_Invariant (Sound);
+            exit when Full or else K not in D.Lines'Range or else Root not in 1 .. C.Count;
+            --  Every line but the delimiter row, the second.
+            if not (K > N.First_Line and then K - 1 = N.First_Line)
+              and then D.Lines (K).First in Source'Range and then D.Lines (K).Last <= Source'Last
+            then
+               declare
+                  L     : constant Line := D.Lines (K);
+                  I     : Positive := Pipe_Tables.Row_Start (Source, L.First, L.Last);
+                  Row   : Inline_Id;
+                  Cell  : Inline_Id;
+                  CF    : Positive;
+                  CL    : Natural;
+                  Found : Boolean;
+                  TF    : Positive;
+               begin
+                  New_Node (Table_Row, 1, 0, Row);
+                  exit when Row = No_Inline;
+                  Append_Child (Root, Row);
+                  for Column in 1 .. N.Columns loop
+                     pragma Loop_Invariant (Sound and then I >= Source'First);
+                     exit when Row not in 1 .. C.Count;
+                     Pipe_Tables.Next_Cell (Source, L.Last, I, CF, CL, Found);
+                     exit when not Found;
+                     if CL - CF + 1 > C.Text'Last - C.Text_Used then
+                        Full := True;
+                        C.Result := Out_Of_Room;
+                        return;
+                     end if;
+                     TF := C.Text_Used + 1;
+                     for J in CF .. CL loop
+                        pragma Loop_Invariant (Sound and then C.Text_Used in TF - 1 .. TF - 1 + (J - CF));
+                        if not (Source (J) = '\' and then J < CL and then Source (J + 1) = '|') then
+                           C.Text_Used := C.Text_Used + 1;
+                           C.Text (C.Text_Used) := Source (J);
+                        end if;
+                     end loop;
+                     declare
+                        TL : constant Natural := C.Text_Used;   --  the cell's text, TF .. TL
+                     begin
+                        pragma Assert (TF <= TL + 1 and then TL <= C.Max_Text);
+                        New_Node (Table_Cell, TF, TL, Cell);
+                        exit when Cell = No_Inline;
+                        C.Nodes (Cell).Dest_First := CF;
+                        C.Nodes (Cell).Dest_Last := CL;
+                        Append_Child (Row, Cell);
+                        Parse (Cell, TF, TL);
+                     end;
+                  end loop;
+               end;
+            end if;
+         end loop;
+      end Read_Table;
+
       type Span is record
          First : Positive := 1;
          Last  : Natural := 0;
@@ -1371,6 +1442,8 @@ package body Libellus.Inlines with SPARK_Mode is
                C.Root_Of (B) := Root;
                Parse (Root, Spans (B).First, Spans (B).Last);
             end;
+         elsif D.Nodes (B).Kind = Pipe_Table then
+            Read_Table (B);
          end if;
       end loop;
    end Read;

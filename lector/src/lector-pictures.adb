@@ -1,16 +1,20 @@
 with Ada.Containers.Indefinite_Hashed_Maps;
 with Ada.Containers.Indefinite_Hashed_Sets;
 with Ada.Containers.Indefinite_Vectors;
+with Ada.Containers.Vectors;
 with Ada.Directories;
 with Ada.Characters.Handling;
 with Ada.Strings.Hash;
 with Ada.Strings.Unbounded;
 with Ada.Streams.Stream_IO;
+with Ada.Real_Time;
 with Ada.Unchecked_Deallocation;
 with Pictura;
+with Pictura.GIF;
 with Pictura.JPEG;
 with Pictura.PNG;
 with Pictura.TIFF;
+with Pictura.WebP;
 with Nuntius.Client;
 
 package body Lector.Pictures is
@@ -31,15 +35,35 @@ package body Lector.Pictures is
    end record;
    package Fact_Maps is new Ada.Containers.Indefinite_Hashed_Maps (String, Facts, Ada.Strings.Hash, "=");
 
-   --  A picture scaled to a width, under "width:path".
+   --  When each frame of an animation ends, in milliseconds from its start.
+   type Ends_Array is array (Positive range <>) of Natural;
+   type Ends_Access is access Ends_Array;
+
+   --  A picture scaled to a width, under "width:path": an animation's
+   --  frames one after another in Pixels, Ends saying when each ends.
    type Scaled is record
       Width, Height : Natural := 0;
       Pixels        : Coverage_Access;
+      Frames        : Positive := 1;
+      Ends          : Ends_Access;
+      Loops         : Natural := 0;   --  the times it is played, 0 for ever
    end record;
+   procedure Free is new Ada.Unchecked_Deallocation (Coverage, Coverage_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Ends_Array, Ends_Access);
    package Scaled_Maps is new Ada.Containers.Indefinite_Hashed_Maps (String, Scaled, Ada.Strings.Hash, "=");
 
    Known : Fact_Maps.Map;
    Kept  : Scaled_Maps.Map;
+
+   Epoch   : constant Ada.Real_Time.Time := Ada.Real_Time.Clock;   --  animations are timed from it
+   Soonest : Duration := 3600.0;   --  until an animation drawn shows its next frame
+
+   procedure Begin_Drawing is
+   begin
+      Soonest := 3600.0;
+   end Begin_Drawing;
+
+   function Wake_In return Duration is (Soonest);
 
    function Is_Local (Address : String) return Boolean is
    begin
@@ -300,7 +324,22 @@ package body Lector.Pictures is
 
    Max_Pixels : constant := 2**26;
 
-   --  A PNG or JPEG held whole in Data as RGBA, 8 bits a sample.
+   function Is_GIF (Data : Pictura.Byte_Array) return Boolean is
+     (Data'Length >= 6 and then Data (Data'First) = 71 and then Data (Data'First + 1) = 73
+      and then Data (Data'First + 2) = 70 and then Data (Data'First + 3) = 56);   --  "GIF8"
+
+   function Is_WebP (Data : Pictura.Byte_Array) return Boolean is
+     (Data'Length >= 12 and then Data (Data'First) = 82 and then Data (Data'First + 1) = 73
+      and then Data (Data'First + 8) = 87 and then Data (Data'First + 9) = 69
+      and then Data (Data'First + 10) = 66 and then Data (Data'First + 11) = 80);   --  "RIFF" .. "WEBP"
+
+   type Pixels_Access is access Pictura.WebP.Pixel_Array;
+   type Codes_Access is access Pictura.WebP.Code_Array;
+   procedure Free is new Ada.Unchecked_Deallocation (Pictura.WebP.Pixel_Array, Pixels_Access);
+   procedure Free is new Ada.Unchecked_Deallocation (Pictura.WebP.Code_Array, Codes_Access);
+
+   --  A PNG, JPEG, GIF or WebP held whole in Data as RGBA, 8 bits a sample
+   --  (an animation's first frame, an APNG's default image).
    procedure Decode_Data (Data : Pictura.Byte_Array; Pixels : out Bytes_Access; Width, Height : out Natural;
                           Result : out Pictura.Status) is
    begin
@@ -309,6 +348,40 @@ package body Lector.Pictures is
       Height := 0;
       Result := Pictura.Malformed;
       if Data'Length < 4 then
+         return;
+      end if;
+      if Is_GIF (Data) then
+         declare
+            H : Pictura.GIF.Header;
+         begin
+            Pictura.GIF.Read_Header (Data, H, Result);
+            if Result = Pictura.Ok then
+               Pixels := new Pictura.Byte_Array (0 .. Pictura.GIF.Image_Size (H) - 1);
+               Pictura.GIF.Decode (Data, Pixels.all, H, Result);
+               Width := H.Width;
+               Height := H.Height;
+            end if;
+         end;
+         return;
+      elsif Is_WebP (Data) then
+         declare
+            H : Pictura.WebP.Header;
+         begin
+            Pictura.WebP.Read_Header (Data, H, Result);
+            if Result = Pictura.Ok then
+               declare
+                  Work  : Pixels_Access := new Pictura.WebP.Pixel_Array (0 .. Pictura.WebP.Pixels_Size (H) - 1);
+                  Codes : Codes_Access := new Pictura.WebP.Code_Array (0 .. Pictura.WebP.Codes_Size - 1);
+               begin
+                  Pixels := new Pictura.Byte_Array (0 .. Pictura.WebP.Image_Size (H) - 1);
+                  Pictura.WebP.Decode (Data, H, Pixels.all, Work.all, Codes.all, Result);
+                  Free (Work);
+                  Free (Codes);
+                  Width := H.Width;
+                  Height := H.Height;
+               end;
+            end if;
+         end;
          return;
       end if;
       if Data (Data'First) = 16#FF# and then Data (Data'First + 1) = 16#D8# then
@@ -554,6 +627,180 @@ package body Lector.Pictures is
       return Result;
    end Scale;
 
+   --  The whole file at Path, or null (too large, or not readable).
+   function Read_Whole (Path : String) return Bytes_Access is
+      package SIO renames Ada.Streams.Stream_IO;
+      F    : SIO.File_Type;
+      Data : Bytes_Access;
+   begin
+      if not Ada.Directories.Exists (Path)
+        or else Ada.Directories.Kind (Path) /= Ada.Directories.Ordinary_File
+        or else Ada.Directories.Size (Path) not in 4 .. Max_File
+      then
+         return null;
+      end if;
+      Data := new Pictura.Byte_Array (0 .. Natural (Ada.Directories.Size (Path)) - 1);
+      SIO.Open (F, SIO.In_File, Path);
+      Pictura.Byte_Array'Read (SIO.Stream (F), Data.all);
+      SIO.Close (F);
+      return Data;
+   exception
+      when SIO.Name_Error | SIO.Use_Error | SIO.End_Error | SIO.Device_Error | SIO.Data_Error | Storage_Error =>
+         Free (Data);
+         return null;
+   end Read_Whole;
+
+   --  Every frame of the animation in Data (a GIF, WebP or APNG), each
+   --  scaled to TW by TH as it is drawn on its canvas. Ok is False, and
+   --  nothing kept, for a picture of one frame or one Pictura cannot play.
+   procedure Animate (Data : Pictura.Byte_Array; TW, TH : Positive; S : out Scaled; Ok : out Boolean) is
+      package Frame_Vectors is new Ada.Containers.Vectors (Positive, Coverage_Access);
+      package Time_Vectors is new Ada.Containers.Vectors (Positive, Natural);
+      Got   : Frame_Vectors.Vector;
+      Times : Time_Vectors.Vector;
+      Time  : Natural := 0;
+      Bytes : Natural := 0;
+      Full  : Boolean := False;
+      Size  : constant Natural := 4 * TW * TH;
+      R     : Pictura.Status;
+      Done  : Boolean;
+
+      --  A frame drawn on a canvas CW by CH, shown for Delay_Ms. Browsers
+      --  show a frame of 10 ms or less for 100 ms, and so does Lector.
+      procedure Keep (Canvas : Pictura.Byte_Array; CW, CH : Positive; Delay_Ms : Natural) is
+      begin
+         if Bytes > Max_Animation - Size then
+            Full := True;
+            return;
+         end if;
+         Got.Append (Scale (Canvas, CW, CH, TW, TH));
+         Bytes := Bytes + Size;
+         Time := Natural'Min (Time + (if Delay_Ms <= 10 then 100 else Natural'Min (Delay_Ms, 3_600_000)),
+                              Natural'Last / 2);
+         Times.Append (Time);
+      end Keep;
+
+      procedure Let_Go is
+      begin
+         for C of Got loop
+            declare
+               Old : Coverage_Access := C;
+            begin
+               Free (Old);
+            end;
+         end loop;
+         Got.Clear;
+      end Let_Go;
+   begin
+      S := (others => <>);
+      Ok := False;
+      if Is_GIF (Data) then
+         declare
+            H : Pictura.GIF.Header;
+            A : Pictura.GIF.Animation;
+            F : Pictura.GIF.Frame;
+         begin
+            Pictura.GIF.Read_Header (Data, H, R);
+            if R /= Pictura.Ok then
+               return;
+            end if;
+            declare
+               Canvas : Bytes_Access := new Pictura.Byte_Array (0 .. Pictura.GIF.Image_Size (H) - 1);
+               Saved  : Bytes_Access := new Pictura.Byte_Array (0 .. Pictura.GIF.Image_Size (H) - 1);
+            begin
+               Pictura.GIF.Start (Data, H, A, Canvas.all, Saved.all, R);
+               while R = Pictura.Ok and then not Full loop
+                  Pictura.GIF.Next_Frame (Data, H, A, Canvas.all, Saved.all, F, Done, R);
+                  exit when Done or else R /= Pictura.Ok;
+                  Keep (Canvas.all, H.Width, H.Height, 10 * F.Delay_Time);
+               end loop;
+               S.Loops := A.Loops;
+               Free (Canvas);
+               Free (Saved);
+            end;
+         end;
+      elsif Is_WebP (Data) then
+         declare
+            H : Pictura.WebP.Header;
+            A : Pictura.WebP.Animation;
+            F : Pictura.WebP.Frame;
+         begin
+            Pictura.WebP.Read_Header (Data, H, R);
+            if R /= Pictura.Ok or else not H.Animated then
+               return;
+            end if;
+            declare
+               Canvas  : Bytes_Access := new Pictura.Byte_Array (0 .. Pictura.WebP.Image_Size (H) - 1);
+               Scratch : Bytes_Access := new Pictura.Byte_Array (0 .. Pictura.WebP.Image_Size (H) - 1);
+               Work    : Pixels_Access := new Pictura.WebP.Pixel_Array (0 .. Pictura.WebP.Pixels_Size (H) - 1);
+               Codes   : Codes_Access := new Pictura.WebP.Code_Array (0 .. Pictura.WebP.Codes_Size - 1);
+            begin
+               Pictura.WebP.Start (H, A, Canvas.all, R);
+               while R = Pictura.Ok and then not Full loop
+                  Pictura.WebP.Next_Frame (Data, H, A, Canvas.all, Scratch.all, Work.all, Codes.all, F, Done, R);
+                  exit when Done or else R /= Pictura.Ok;
+                  Keep (Canvas.all, H.Width, H.Height, F.Duration);
+               end loop;
+               S.Loops := A.Loops;
+               Free (Canvas);
+               Free (Scratch);
+               Free (Work);
+               Free (Codes);
+            end;
+         end;
+      elsif Data'Length >= 33 and then Data (Data'First) = 137 and then Data (Data'First + 1) = 80 then
+         declare
+            H : Pictura.PNG.Header;
+            A : Pictura.PNG.Animation;
+            F : Pictura.PNG.Frame;
+         begin
+            Pictura.PNG.Read_Header (Data, H, R);
+            if R /= Pictura.Ok then
+               return;
+            end if;
+            declare
+               Size_H  : constant Natural := Pictura.PNG.Image_Size (H);
+               Canvas  : Bytes_Access := new Pictura.Byte_Array (0 .. Size_H - 1);
+               Saved   : Bytes_Access := new Pictura.Byte_Array (0 .. Size_H - 1);
+               Own     : Bytes_Access := new Pictura.Byte_Array (0 .. Size_H - 1);
+               Scratch : Bytes_Access := new Pictura.Byte_Array (0 .. Pictura.PNG.Scratch_Size (H) - 1);
+            begin
+               Pictura.PNG.Start (Data, H, A, Canvas.all, R);
+               while R = Pictura.Ok and then A.Animated and then not Full loop
+                  Pictura.PNG.Next_Frame (Data, H, A, Canvas.all, Saved.all, Own.all, Scratch.all, F, Done, R);
+                  exit when Done or else R /= Pictura.Ok;
+                  Keep (Canvas.all, H.Width, H.Height, 1000 * F.Delay_Num / Natural'Max (1, F.Delay_Den));
+               end loop;
+               S.Loops := A.Loops;
+               Free (Canvas);
+               Free (Saved);
+               Free (Own);
+               Free (Scratch);
+            end;
+         end;
+      end if;
+      if Natural (Got.Length) < 2 then
+         Let_Go;
+         return;
+      end if;
+      S.Width := TW;
+      S.Height := TH;
+      S.Frames := Natural (Got.Length);
+      S.Pixels := new Coverage (0 .. S.Frames * Size - 1);
+      S.Ends := new Ends_Array (1 .. S.Frames);
+      for K in 1 .. S.Frames loop
+         S.Pixels ((K - 1) * Size .. K * Size - 1) := Got (K).all;
+         S.Ends (K) := Times (K);
+      end loop;
+      Let_Go;
+      Ok := True;
+   exception
+      when Storage_Error =>
+         Let_Go;
+         S := (others => <>);
+         Ok := False;
+   end Animate;
+
    --  The height that keeps F's proportions at width W.
    function Fitted_Height (F : Facts; W : Natural) return Natural is
      (Natural'Max (1, Natural ((Long_Long_Integer (F.Height) * Long_Long_Integer (W) + Long_Long_Integer (F.Width) / 2)
@@ -624,12 +871,26 @@ package body Lector.Pictures is
       end if;
       W := Natural'Min (Width, F.Width);
       H := Fitted_Height (F, W);
-      Kept.Include (Key (W, Path), (W, H, Scale (Full.all, F.Width, F.Height, W, H)));
+      declare
+         Data     : Bytes_Access := (if Is_Web (Address) then null else Read_Whole (Path));
+         Moving   : Scaled;
+         Animated : Boolean := False;
+      begin
+         if Is_Web (Address) then
+            Animate (Fetched.Element (Address).all, W, H, Moving, Animated);
+         elsif Data /= null then
+            Animate (Data.all, W, H, Moving, Animated);
+         end if;
+         Free (Data);
+         if Animated then
+            Kept.Include (Key (W, Path), Moving);
+         else
+            Kept.Include (Key (W, Path), (W, H, Scale (Full.all, F.Width, F.Height, W, H), others => <>));
+         end if;
+      end;
       Free (Full);
       Ok := True;
    end Load;
-
-   procedure Free is new Ada.Unchecked_Deallocation (Coverage, Coverage_Access);
 
    --  A new document: fetching is off again, and what the web gave the
    --  last one leaves memory.
@@ -674,9 +935,11 @@ package body Lector.Pictures is
       end loop;
       for K of Gone loop
          declare
-            Old : Coverage_Access := Kept.Element (K).Pixels;
+            Old  : Coverage_Access := Kept.Element (K).Pixels;
+            Ends : Ends_Access := Kept.Element (K).Ends;
          begin
             Free (Old);
+            Free (Ends);
             Kept.Delete (K);
          end;
       end loop;
@@ -691,7 +954,36 @@ package body Lector.Pictures is
          declare
             S : constant Scaled := Kept.Element (K);
          begin
-            Tabula.Canvases.Blend_Pixels (C, X, Y, S.Width, S.Height, S.Pixels.all);
+            if S.Frames = 1 or else S.Ends = null then
+               Tabula.Canvases.Blend_Pixels (C, X, Y, S.Width, S.Height, S.Pixels.all);
+            else
+               --  The frame the clock is at, every animation timed from
+               --  when Lector started; the last one once it has played
+               --  as often as it says.
+               declare
+                  use Ada.Real_Time;
+                  Total   : constant Natural := Natural'Max (1, S.Ends (S.Frames));
+                  Elapsed : constant Long_Long_Integer :=
+                    Long_Long_Integer (To_Duration (Clock - Epoch) * 1000.0);
+                  T       : constant Natural := Natural (Elapsed mod Long_Long_Integer (Total));
+                  Over    : constant Boolean :=
+                    S.Loops > 0 and then Elapsed >= Long_Long_Integer (S.Loops) * Long_Long_Integer (Total);
+                  N       : Positive := S.Frames;
+                  Size    : constant Natural := 4 * S.Width * S.Height;
+               begin
+                  if not Over then
+                     for I in 1 .. S.Frames loop
+                        if S.Ends (I) > T then
+                           N := I;
+                           exit;
+                        end if;
+                     end loop;
+                     Soonest := Duration'Min (Soonest, Duration (S.Ends (N) - T) / 1000.0);
+                  end if;
+                  Tabula.Canvases.Blend_Pixels (C, X, Y, S.Width, S.Height,
+                                                S.Pixels ((N - 1) * Size .. N * Size - 1));
+               end;
+            end if;
          end;
       end if;
    end Draw;

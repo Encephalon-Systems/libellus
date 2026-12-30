@@ -197,8 +197,10 @@ procedure Test_Libellus is
       end if;
    end Count_Case;
 
-   procedure Test_Spec is
-      Data   : constant String := Read ("tests/spec/cases.dat");
+   --  The cases in File (the form of tests/spec/cases.dat): there must be
+   --  Expected of them, numbered in order.
+   procedure Test_Cases (File : String; Expected : Positive; What : String) is
+      Data   : constant String := Read (File);
       I      : Positive := Data'First;
       Count  : Natural := 0;
       Passed : Natural := 0;
@@ -240,17 +242,20 @@ procedure Test_Libellus is
                Put_Line (Got);
             end if;
             if Example /= Count then
-               Expect (False, "spec: example" & Example'Image & " out of order");
+               Expect (False, What & ": example" & Example'Image & " out of order");
             end if;
          end;
       end loop;
-      Expect (Count = 652, "spec: all 652 examples of CommonMark 0.31.2 read");
+      Expect (Count = Expected, What & ": all" & Expected'Image & " cases read");
+      Expect (Passed = Count, What & ": every case as expected");
       for K in 1 .. Section_Total loop
          Put_Line ("     " & Sections (K).Name (1 .. Sections (K).Name_Last) & ":" & Sections (K).Passed'Image
                    & " of" & Sections (K).Seen'Image);
       end loop;
-      Put_Line ("spec examples passed:" & Passed'Image & " of" & Count'Image);
-   end Test_Spec;
+      Section_Total := 0;
+      Sections := [others => <>];
+      Put_Line (What & " passed:" & Passed'Image & " of" & Count'Image);
+   end Test_Cases;
 
    procedure Test_Safety is
    begin
@@ -309,6 +314,72 @@ procedure Test_Libellus is
               "document: commonmark_test.md as the spec has it");
       Expect (Safely (Source) = Safe, "document: commonmark_test.md, safely");
    end Test_Document;
+
+   --  Every pipe table case damaged at random, many times over (a byte
+   --  changed to one of the bytes tables are made of, or to any byte, or
+   --  cut): read and rendered without an exception, both ways.
+   procedure Test_Damaged_Tables is
+      Data    : constant String := Read ("tests/spec/tables.dat");
+      I       : Positive := Data'First;
+      type Bits is mod 2**64;
+      Seed    : Bits := 20_261_230;
+      Count   : Natural := 0;
+      Picks   : constant String := "|-:\` *[]()" & ASCII.LF & ASCII.HT & "a<>!_";
+
+      function Next (Below : Positive) return Natural is
+      begin
+         Seed := Seed * 6_364_136_223_846_793_005 + 1_442_695_040_888_963_407;
+         return Natural ((Seed / 2**33) mod Bits (Below));
+      end Next;
+
+      function Field (Stop : Character) return String is
+         J : Positive := I;
+      begin
+         while Data (J) /= Stop loop
+            J := J + 1;
+         end loop;
+         return R : constant String := Data (I .. J - 1) do
+            I := J + 1;
+         end return;
+      end Field;
+   begin
+      while I <= Data'Last loop
+         declare
+            Unused_Example : constant String := Field (ASCII.HT);
+            Unused_Section : constant String := Field (ASCII.HT);
+            MD_Bytes : constant Natural := Natural'Value (Field (ASCII.HT));
+            HT_Bytes : constant Natural := Natural'Value (Field (ASCII.LF));
+            Markdown : constant String := Data (I .. I + MD_Bytes - 1);
+         begin
+            I := I + MD_Bytes + HT_Bytes + 1;
+            for Round in 1 .. 12 loop
+               declare
+                  M : String := Markdown;
+                  Cut : Natural := M'Last;
+               begin
+                  for Change in 1 .. 1 + Next (4) loop
+                     declare
+                        At_K : constant Positive := M'First + Next (M'Length);
+                     begin
+                        case Next (3) is
+                           when 0 => M (At_K) := Picks (Picks'First + Next (Picks'Length));
+                           when 1 => M (At_K) := Character'Val (Next (256));
+                           when others => Cut := Natural'Min (Cut, At_K);
+                        end case;
+                     end;
+                  end loop;
+                  declare
+                     Unused_Spec : constant String := As_Spec (M (M'First .. Cut));
+                     Unused_Safe : constant String := Safely (M (M'First .. Cut));
+                  begin
+                     Count := Count + 1;
+                  end;
+               end;
+            end loop;
+         end;
+      end loop;
+      Expect (Count > 15_000, "damaged pipe tables: " & Count'Image & " read without an exception");
+   end Test_Damaged_Tables;
 
    --  The tags a document uses for what Markdown has no syntax for, and
    --  tables made of them: what is read, and what is left as text.
@@ -370,6 +441,25 @@ procedure Test_Libellus is
               and then Name ("<input type=""text"">") = None and then Name ("<input>") = None
               and then Name ("<input type=""checkbox"" name=""x"">") = None and then Name ("</input>") = None,
               "markup: a checkbox, checked or not, and nothing else");
+      Expect (Name ("<audio src=""river.flac"" controls>") = Audio and then Name ("</audio>") = Audio
+              and then Name ("<video controls loop muted autoplay preload=""none"">") = Video
+              and then Name ("<video src=v.webm poster=""p.png"" width=""640"" height=""360"" title=""T"">") = Video
+              and then Name ("<source src=""a.ogg"" type=""audio/ogg"">") = Media_Source
+              and then Name ("<source src=""a.ogg"" />") = Media_Source,
+              "markup: audio, video and their sources");
+      declare
+         T : Tag;
+         S : constant String := "<video src=""clip.webm"" controls>";
+      begin
+         Read_Tag (S, S'First, S'Last, T);
+         Expect (T.Name = Video and then S (T.Href_First .. T.Href_Last) = "clip.webm",
+                 "markup: a media tag's address is kept");
+      end;
+      Expect (Name ("<audio onplay=""x"">") = None and then Name ("<audio poster=""p.png"">") = None
+              and then Name ("<source type=""audio/ogg"">") = None and then Name ("</source>") = None
+              and then Name ("<video src=""a"" src=""b"">") = None and then Name ("<audio/>") = None
+              and then Name ("<track src=""t.vtt"">") = None and then Name ("<audio preload>") = None,
+              "markup: media tags with anything else stay text");
       Expect (Cells_Of (Good) = 4, "markup: a table, with head and body");
       Expect (Cells_Of ("<table><tr><td>1</td></tr></table>") = 1
               and then Cells_Of ("  <table><tr><td>a < b</td></tr></table>  ") = 1,
@@ -404,7 +494,10 @@ begin
    Test_Classes;
    Test_Entities;
    Test_Safety;
-   Test_Spec;
+   Test_Cases ("tests/spec/cases.dat", 652, "CommonMark 0.31.2 spec examples");
+   --  Pipe tables: GFM's 8 examples, and cases checked against cmark-gfm.
+   Test_Cases ("tests/spec/tables.dat", 1580, "pipe table cases");
+   Test_Damaged_Tables;
    --  A document is read on the stack (As_Spec, Safely), and the contracts
    --  make those frames larger: past the usual 8 MB for this one.
    declare

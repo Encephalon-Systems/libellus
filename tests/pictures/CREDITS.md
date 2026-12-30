@@ -3,7 +3,7 @@
 The pictures here are from Wikimedia Commons. The JPEGs were scaled by Commons
 to 1024 pixels wide (fetched 2026-12-28); the PNG, TIFF, GIF and WebP files are
 the originals, unchanged, so that each codec reads what its writer made
-(fetched 2026-12-29). They are used under their own licences, not
+(fetched 2026-12-29; the animated PNG and WebP files 2026-12-30). They are used under their own licences, not
 Libellus's. CC BY-SA pictures stay under CC BY-SA.
 
 | File | Original | Author | Licence |
@@ -26,3 +26,7 @@ Libellus's. CC BY-SA pictures stay under CC BY-SA.
 | `tilt_table.webp` | [Tilt table test showing POTS.webp](https://commons.wikimedia.org/wiki/File:Tilt_table_test_showing_POTS.webp) | Salah AM Said | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0) |
 | `church.webp` | [10 St. Hovhannes church of Sisian.webp](https://commons.wikimedia.org/wiki/File:10_St._Hovhannes_church_of_Sisian.webp) | Sarkisianarto | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
 | `ligo.webp` | [AdvLIGO noise curve.webp](https://commons.wikimedia.org/wiki/File:AdvLIGO_noise_curve.webp) | Stefan L. Danilishin, Farid Ya. Khalili, Haixing Miao | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| `euler_angles.png` | [Euler2.png](https://commons.wikimedia.org/wiki/File:Euler2.png) | Juansempere (original); Leonel Sohns (PNG) | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| `cat_box.png` | [Schroedinger's cat box.png](https://commons.wikimedia.org/wiki/File:Schroedinger%27s_cat_box.png) | Christian Schirm | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) |
+| `clock.webp` | [Simple Animated Clock.webp](https://commons.wikimedia.org/wiki/File:Simple_Animated_Clock.webp) | HFWMan | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0) |
+| `gatling_gun.webp` | [Mechanism of old Gatling gun 1.webp](https://commons.wikimedia.org/wiki/File:Mechanism_of_old_Gatling_gun_1.webp) | Gareth Fowler | [CC0](http://creativecommons.org/publicdomain/zero/1.0/deed.en) |

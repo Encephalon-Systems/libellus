@@ -50,6 +50,9 @@ package body Libellus.Markup with SPARK_Mode is
          elsif Named ("br") then Break
          elsif Named ("a") then Anchor
          elsif Named ("input") then Checkbox
+         elsif Named ("audio") then Audio
+         elsif Named ("video") then Video
+         elsif Named ("source") then Media_Source
          else None);
    end Name_Of;
 
@@ -94,7 +97,7 @@ package body Libellus.Markup with SPARK_Mode is
       end if;
 
       if Closing then
-         if Name in Break | Checkbox then
+         if Name in Break | Checkbox | Media_Source then
             return;
          end if;
          while J <= Last and then Is_Space (S (J)) loop
@@ -125,20 +128,22 @@ package body Libellus.Markup with SPARK_Mode is
             end if;
             if S (J) = '>' or else (S (J) = '/' and then J < Last and then S (J + 1) = '>') then
                if S (J) = '/' then
-                  if Name not in Break | Checkbox then
+                  if Name not in Break | Checkbox | Media_Source then
                      Refuse;
                      return;
                   end if;
                   J := J + 1;
                end if;
                --  The attributes each tag needs.
-               if (Name = Anchor and then not Has_Href) or else (Name = Checkbox and then not Is_Checkbox) then
+               if (Name = Anchor and then not Has_Href) or else (Name = Checkbox and then not Is_Checkbox)
+                 or else (Name = Media_Source and then not Has_Href)
+               then
                   Refuse;
                   return;
                end if;
                T := (Name => Name, Closing => False, Last => J,
-                     Href_First => (if Name = Anchor then Href_First else 1),
-                     Href_Last  => (if Name = Anchor then Href_Last else 0),
+                     Href_First => (if Has_Href then Href_First else 1),
+                     Href_Last  => (if Has_Href then Href_Last else 0),
                      Checked => Checked);
                return;
             end if;
@@ -266,6 +271,31 @@ package body Libellus.Markup with SPARK_Mode is
             elsif Name = Checkbox and then Is_Word (S, Attr_First, Attr_Last, "checked") then
                Checked := True;
             elsif Name = Checkbox and then Is_Word (S, Attr_First, Attr_Last, "disabled") then
+               null;
+            elsif Name in Audio | Video | Media_Source and then Is_Word (S, Attr_First, Attr_Last, "src")
+              and then Has_Value and then not Has_Href
+            then
+               Has_Href := True;   --  the address, kept where an anchor's is
+               Href_First := Value_First;
+               Href_Last := Value_Last;
+            elsif Name = Media_Source and then Is_Word (S, Attr_First, Attr_Last, "type") and then Has_Value
+              and then not Has_Type
+            then
+               Has_Type := True;
+            elsif Name in Audio | Video
+              and then (Is_Word (S, Attr_First, Attr_Last, "controls")
+                        or else Is_Word (S, Attr_First, Attr_Last, "loop")
+                        or else Is_Word (S, Attr_First, Attr_Last, "muted")
+                        or else Is_Word (S, Attr_First, Attr_Last, "autoplay")
+                        or else (Has_Value and then (Is_Word (S, Attr_First, Attr_Last, "preload")
+                                                     or else Is_Word (S, Attr_First, Attr_Last, "title"))))
+            then
+               null;
+            elsif Name = Video and then Has_Value
+              and then (Is_Word (S, Attr_First, Attr_Last, "poster")
+                        or else Is_Word (S, Attr_First, Attr_Last, "width")
+                        or else Is_Word (S, Attr_First, Attr_Last, "height"))
+            then
                null;
             else
                Refuse;

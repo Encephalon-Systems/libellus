@@ -3,6 +3,31 @@
 Decisions about Scriptor, the Markdown editor built on Libellus. Newest
 first.
 
+## Pipe tables are the default (2026-12-30)
+
+The owner's decision: "Add pipe tables, since it's almost universal. And
+make them the default without disregarding existing HTML tables." This
+replaces the choice below of writing tables as HTML; strikethrough, task
+lists and the rest stay HTML.
+
+- Libellus reads GFM pipe tables (as cmark-gfm does), on by default.
+- Scriptor's **Table** button, when it comes, writes a pipe table; Tab,
+  Enter and the Table menu work as planned below, on the pipe table's
+  cells. Cells hold Markdown, so emphasis and links in them are Markdown,
+  not HTML; a pipe in a cell is written `\|`.
+- The writer pads columns with spaces so the source lines up, as people
+  write pipe tables by hand, and keeps the delimiter row's colons when a
+  column is aligned.
+- An HTML table already in a document is still drawn as a grid and its
+  cells edited in place; Scriptor never rewrites it as a pipe table
+  unasked. A table a pipe table cannot hold (a cell of several
+  paragraphs, or a list) stays HTML.
+- A `.mdeb` book's metadata is a pipe table now (`docs/mdeb.md`, section
+  5); an HTML one is still read.
+
+Today typing in a pipe table's cell already works: the page maps each cell
+back to its bytes in the source, so a key lands in the cell it was typed in.
+
 ## Tables (2026-12-28)
 
 Documents stay pure CommonMark. What GitHub Flavored Markdown adds is

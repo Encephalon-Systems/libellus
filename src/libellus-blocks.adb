@@ -1,5 +1,6 @@
 with Libellus.Classes; use Libellus.Classes;
 with Libellus.Link_Syntax;
+with Libellus.Pipe_Tables;
 with Libellus.Tags;
 
 package body Libellus.Blocks with SPARK_Mode is
@@ -12,9 +13,9 @@ package body Libellus.Blocks with SPARK_Mode is
           when List => Child = Item,
           when others => False);
 
-   function Accepts_Lines (K : Block_Kind) return Boolean is (K in Paragraph | Code_Block | HTML_Block);
+   function Accepts_Lines (K : Block_Kind) return Boolean is (K in Paragraph | Code_Block | HTML_Block | Pipe_Table);
 
-   procedure Parse (Source : String; D : in out Document) is
+   procedure Parse (Source : String; D : in out Document; Tables : Boolean := True) is
 
       --  The line being read: Source (Line_First .. Line_Last), its line
       --  ending excluded. Positions past Line_Last read as NUL.
@@ -36,6 +37,7 @@ package body Libellus.Blocks with SPARK_Mode is
       Last_Matched : Node_Id := 1;
       All_Closed   : Boolean := True;
       Stopped      : Boolean := False;   --  out of room: read no further
+      Opened_Table : Boolean := False;   --  this line began a pipe table
 
       function Peek (I : Positive) return Character
       is (if I in Line_First .. Line_Last and then I in Source'Range then Source (I) else ASCII.NUL);
@@ -413,6 +415,14 @@ package body Libellus.Blocks with SPARK_Mode is
                end if;
             when Paragraph =>
                if Blank then
+                  Result := Failed;
+               end if;
+            when Pipe_Table =>
+               --  A row has a cell at least (cmark-gfm): "|" alone ends it.
+               if Blank or else Next_Nonspace not in Source'Range or else Next_Nonspace > Line_Last
+                 or else C.Filled > Max_Filled_Cells
+                 or else Pipe_Tables.Cell_Count (Source, Next_Nonspace, Line_Last) = 0
+               then
                   Result := Failed;
                end if;
          end case;
@@ -878,6 +888,58 @@ package body Libellus.Blocks with SPARK_Mode is
          end if;
       end Indented_Code_Start;
 
+      --  A delimiter row under a paragraph whose last line is a row of as
+      --  many cells: that line and this one begin a table (GFM's tables,
+      --  as cmark-gfm reads them). The paragraph's other lines stay a
+      --  paragraph. It is tried last, as cmark-gfm tries its extensions.
+      procedure Table_Start (Container : Node_Id; Result : out Start)
+      with Pre  => Sound and then Line_No >= 1 and then Container in 1 .. D.Count,
+           Post => Sound and then D.Count >= D.Count'Old and then (if Stopped'Old then Stopped)
+                   and then (if Result = Opened_Container and then not Stopped then D.Count > D.Count'Old)
+      is
+         P       : constant Node := D.Nodes (Container);
+         Header  : Line;
+         Columns : Natural;
+         Child   : Node_Id;
+      begin
+         Result := None;
+         if not Tables or else Indented or else Blank or else P.Kind /= Paragraph or else Container /= Tip
+           or else P.Table_Tried or else P.Last_Line < P.First_Line or else P.Last_Line /= D.Used
+           or else P.Last_Line not in D.Lines'Range or else Line_No < 2
+           or else Next_Nonspace not in Source'Range or else Next_Nonspace > Line_Last
+           or else not Pipe_Tables.Is_Delimiter_Row (Source, Next_Nonspace, Line_Last)
+         then
+            return;
+         end if;
+         Header := D.Lines (P.Last_Line);
+         Columns := (if Header.First in Source'Range and then Header.Last >= Header.First
+                     then Pipe_Tables.Cell_Count (Source, Header.First, Header.Last) else 0);
+         if Columns = 0 or else Columns /= Pipe_Tables.Cell_Count (Source, Next_Nonspace, Line_Last) then
+            D.Nodes (Container).Table_Tried := True;
+            return;
+         end if;
+         Close_Unmatched;
+         if P.First_Line = P.Last_Line then
+            --  The paragraph was the header row alone: it becomes the table.
+            D.Nodes (Container).Kind := Pipe_Table;
+            D.Nodes (Container).Columns := Columns;
+         else
+            D.Nodes (Container).Last_Line := P.Last_Line - 1;
+            Finalize (Container, Line_No - 2);
+            Add_Child (Pipe_Table, Child);
+            if Stopped or else Child not in 1 .. D.Count then
+               return;
+            end if;
+            D.Nodes (Child).First_Line := P.Last_Line;
+            D.Nodes (Child).Last_Line := P.Last_Line;
+            D.Nodes (Child).Start_Line := Line_No - 1;
+            D.Nodes (Child).Columns := Columns;
+         end if;
+         Advance_Next_Nonspace;
+         Opened_Table := True;
+         Result := Opened_Leaf;
+      end Table_Start;
+
       -------------------------------------------------- one line
 
       procedure Incorporate_Line
@@ -888,6 +950,7 @@ package body Libellus.Blocks with SPARK_Mode is
          Matched_Leaf : Boolean;
       begin
          Old_Tip := Tip;
+         Opened_Table := False;
          Offset := Line_First;
          Column := 0;
          Blank := False;
@@ -919,7 +982,9 @@ package body Libellus.Blocks with SPARK_Mode is
 
          All_Closed := Container = Old_Tip;
          Last_Matched := Container;
-         Matched_Leaf := D.Nodes (Container).Kind /= Paragraph and then Accepts_Lines (D.Nodes (Container).Kind);
+         --  A paragraph's or a table's line may begin another block.
+         Matched_Leaf := D.Nodes (Container).Kind not in Paragraph | Pipe_Table
+                         and then Accepts_Lines (D.Nodes (Container).Kind);
 
          --  Open new blocks.
          while not Matched_Leaf and then not Stopped and then Container /= No_Node loop
@@ -950,6 +1015,9 @@ package body Libellus.Blocks with SPARK_Mode is
                end if;
                if R = None then
                   Indented_Code_Start (R);
+               end if;
+               if R = None then
+                  Table_Start (Container, R);
                end if;
                case R is
                   when None =>
@@ -982,6 +1050,12 @@ package body Libellus.Blocks with SPARK_Mode is
               and then C.Kind not in Block_Quote | Heading | Thematic_Break
               and then not (C.Kind = Code_Block and then C.Fenced)
               and then not (C.Kind = Item and then C.First_Child = No_Node and then C.Start_Line = Line_No);
+            --  A table of a header alone ends as if a blank line followed
+            --  (in cmark-gfm the rest of its delimiter row reads as one), so
+            --  a list it is in, followed by more, is loose.
+            if Opened_Table then
+               D.Nodes (Container).Last_Line_Blank := True;
+            end if;
          end;
          declare
             Up : Node_Id := D.Nodes (Container).Parent;
@@ -1001,6 +1075,21 @@ package body Libellus.Blocks with SPARK_Mode is
             declare
                K : constant Block_Kind := D.Nodes (Container).Kind;
             begin
+               if K = Pipe_Table and then Offset in Source'Range and then Offset <= Line_Last
+                 and then not Opened_Table
+               then
+                  --  A body row: the cells it lacks are counted.
+                  declare
+                     Has  : constant Natural := Pipe_Tables.Cell_Count (Source, Offset, Line_Last);
+                     Want : constant Natural := D.Nodes (Container).Columns;
+                  begin
+                     if Has < Want and then D.Nodes (Container).Filled <= Max_Filled_Cells
+                       and then Want - Has <= Natural'Last - D.Nodes (Container).Filled
+                     then
+                        D.Nodes (Container).Filled := D.Nodes (Container).Filled + (Want - Has);
+                     end if;
+                  end;
+               end if;
                if Accepts_Lines (K) then
                   Add_Line (To => Line_Last);
                   if K = HTML_Block and then D.Nodes (Container).HTML_Kind in 1 .. 5

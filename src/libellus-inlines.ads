@@ -31,7 +31,11 @@ package Libellus.Inlines with SPARK_Mode is
       Strong,
       Link,         --  to Text (Dest_First .. Dest_Last), titled Text (Title_First .. Title_Last)
       Image,        --  likewise; its children are its description
-      Raw_HTML);    --  Text (First .. Last), never passed on by the safe renderer
+      Raw_HTML,     --  Text (First .. Last), never passed on by the safe renderer
+      Table_Row,    --  a pipe table's row, under its Container; the first is the header
+      --  One cell of a row, its inlines under it: Source (Dest_First ..
+      --  Dest_Last) is the cell as written, Text (First .. Last) as read.
+      Table_Cell);
 
    type Inline is record
       Kind        : Inline_Kind := Container;
@@ -137,8 +141,10 @@ package Libellus.Inlines with SPARK_Mode is
    with Pre  => S'Last < Positive'Last - 2 and then Into'First = 1 and then Into'Last >= 0,
         Post => Last <= Into'Last;
 
-   --  Read the inlines of D's paragraphs and headings into C: Root_Of gives
-   --  a block's inlines; Hidden marks a paragraph that was nothing but link
+   --  Read the inlines of D's paragraphs, headings and pipe tables into C:
+   --  Root_Of gives a block's inlines (a table's: its rows, the delimiter
+   --  row left out, each with its first Columns cells; a row with fewer has
+   --  only those); Hidden marks a paragraph that was nothing but link
    --  reference definitions, which is not shown.
    procedure Read (Source : String; D : Blocks.Document; C : in out Content)
    with Pre => Source'Last < Positive'Last and then Blocks.Valid (D)

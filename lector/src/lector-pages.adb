@@ -1,5 +1,6 @@
 with Libellus.Entities;
 with Libellus.Markup;
+with Libellus.Pipe_Tables;
 with Libellus.UTF8;
 with Lector.Pictures;
 
@@ -227,6 +228,37 @@ package body Lector.Pages is
                end loop;
             end if;
          end loop;
+         --  Then each pipe table's cells, as Inlines.Read copies them: rows
+         --  in order but the delimiter row, a backslash before a pipe left out.
+         for B in 1 .. D.Count loop
+            if D.Nodes (B).Kind = Pipe_Table then
+               for K in D.Nodes (B).First_Line .. D.Nodes (B).Last_Line loop
+                  exit when K not in D.Lines'Range;
+                  if K /= D.Nodes (B).First_Line + 1
+                    and then D.Lines (K).First in Source'Range and then D.Lines (K).Last <= Source'Last
+                  then
+                     declare
+                        L     : constant Line := D.Lines (K);
+                        I     : Positive := Libellus.Pipe_Tables.Row_Start (Source, L.First, L.Last);
+                        CF    : Positive;
+                        CL    : Natural;
+                        Found : Boolean;
+                     begin
+                        for Column in 1 .. D.Nodes (B).Columns loop
+                           Libellus.Pipe_Tables.Next_Cell (Source, L.Last, I, CF, CL, Found);
+                           exit when not Found;
+                           for J in CF .. CL loop
+                              if not (Source (J) = '\' and then J < CL and then Source (J + 1) = '|') then
+                                 Used := Used + 1;
+                                 Of_Text.Append (J);
+                              end if;
+                           end loop;
+                        end loop;
+                     end;
+                  end if;
+               end loop;
+            end if;
+         end loop;
          for T in 1 .. Natural'Min (Natural (Of_Text.Length), Text.Text_Used) loop
             if Of_Text (T) not in Source'Range
               or else (Source (Of_Text (T)) /= Text.Text (T) and then Text.Text (T) /= ASCII.LF)
@@ -338,9 +370,11 @@ package body Lector.Pages is
       --  of one or more looks (a bold half and a plain one), and a line is
       --  broken at a space, or inside a word only when it alone is too wide.
       --  With Cell_Last >= Cell_First, a table cell's HTML, Source
-      --  (Cell_First .. Cell_Last), instead of block Id's inlines.
+      --  (Cell_First .. Cell_Last), instead of block Id's inlines; with From,
+      --  the inlines under From (a pipe table's cell).
       procedure Flow (Id : Node_Id; Big : Size; Heavy : Boolean; X : Integer; W : Positive;
-                      Cell_First : Positive := 1; Cell_Last : Natural := 0) is
+                      Cell_First : Positive := 1; Cell_Last : Natural := 0;
+                      From : Libellus.Inlines.Inline_Id := Libellus.Inlines.No_Inline) is
          use Libellus.Inlines;
          Normal   : constant Face := (Big, (if Heavy then Bold else Regular));
          H        : constant Positive := Line_Height (P, Normal);
@@ -480,6 +514,9 @@ package body Lector.Pages is
          Link     : Natural := 0;
          Link_Node : Inline_Id := No_Inline;    --  the one that set Link
          Tag_Link : Natural := 0;               --  how many <a> are open, the outer one having set Link
+         Unnamed  : Boolean := False;           --  an <audio> or <video> whose file is not yet named
+         Unnamed_Is : Libellus.Markup.Tag_Name := Libellus.Markup.Audio;   --  which, and where its tag was
+         Unnamed_T  : Natural := 0;
 
          function Look (Span, Quiet : Boolean := False) return Manner is
             Dark  : constant Boolean := Heavy or else Thick > 0;
@@ -545,6 +582,18 @@ package body Lector.Pages is
             return Plain (1 .. Used);
          end Href_Read;
 
+         --  An <audio> or <video> that named no file: shown as "[audio]".
+         procedure Close_Unnamed is
+            use type Libellus.Markup.Tag_Name;
+         begin
+            if Unnamed then
+               Put ((if Unnamed_Is = Libellus.Markup.Audio then "[audio]" else "[video]"), Look (Quiet => True),
+                    Unnamed_T);
+               Put (" ", Look);
+               Unnamed := False;
+            end if;
+         end Close_Unnamed;
+
          --  One of the tags Libellus.Markup knows, at Tag (Tag'First), in the
          --  source of the text at T: open or close what it means, or draw
          --  it. Handled is False for any other HTML, which is shown as text.
@@ -605,6 +654,48 @@ package body Lector.Pages is
                      end if;
                      Tag_Link := Tag_Link + 1;
                   end if;
+               when Audio | Video | Media_Source =>
+                  --  Shown, never played or fetched: "[video: clip.webm]", the
+                  --  file's name a link (the status bar says where it leads),
+                  --  then what the tag holds, its description.
+                  declare
+                     procedure Name_It is
+                        Address : constant String := Href_Read (Tag (M.Href_First .. M.Href_Last));
+                        Slash   : Natural := 0;
+                        Was     : constant Natural := Link;
+                     begin
+                        for K in Address'Range loop
+                           if Address (K) = '/' then
+                              Slash := K;
+                           end if;
+                        end loop;
+                        Put ((if Unnamed_Is = Audio then "[audio: " else "[video: "), Look (Quiet => True), Unnamed_T);
+                        P.Links.Append (To_Unbounded_String (Address));
+                        Link := P.Links.Last_Index;
+                        Put ((if Slash > 0 and then Slash < Address'Last then Address (Slash + 1 .. Address'Last)
+                              else Address), Look, T);
+                        Link := Was;
+                        Put ("]", Look (Quiet => True));
+                        Put (" ", Look);
+                        Unnamed := False;
+                     end Name_It;
+                  begin
+                     if M.Name = Media_Source then
+                        if Unnamed and then M.Href_Last >= M.Href_First then
+                           Name_It;
+                        end if;
+                     elsif M.Closing then
+                        Close_Unnamed;
+                     else
+                        Close_Unnamed;   --  one inside another, unnamed
+                        Unnamed := True;
+                        Unnamed_Is := M.Name;
+                        Unnamed_T := T;
+                        if M.Href_Last >= M.Href_First then
+                           Name_It;
+                        end if;
+                     end if;
+                  end;
                when others =>
                   Handled := False;   --  a table's tags, outside a table
             end case;
@@ -673,7 +764,8 @@ package body Lector.Pages is
             end loop;
          end Flow_Cell;
 
-         Root     : constant Inline_Id := (if Id in Text.Root_Of'Range then Text.Root_Of (Id) else No_Inline);
+         Root     : constant Inline_Id :=
+           (if From /= No_Inline then From elsif Id in Text.Root_Of'Range then Text.Root_Of (Id) else No_Inline);
          Cur      : Inline_Id := Root;
          Entering : Boolean := True;
       begin
@@ -687,7 +779,7 @@ package body Lector.Pages is
                N : constant Inline := Text.Nodes (Cur);
             begin
                case N.Kind is
-                  when Container => null;
+                  when Container | Table_Row | Table_Cell => null;
                   when Libellus.Inlines.Text => Put (Text.Text (N.First .. N.Last), Look, N.First);
                   when Char =>
                      --  A reference to a space is a space, but one to a no-break space holds.
@@ -749,23 +841,81 @@ package body Lector.Pages is
                end if;
             end;
          end loop;
+         Close_Unnamed;
          End_Word;
          if not Fresh then
             Y := Y + H;
          end if;
       end Flow;
 
-      --  An HTML block that is a table and nothing else (Libellus.Markup),
-      --  drawn as one: a grid of cells, each column as wide as its widest
-      --  cell needs (narrowed in proportion when the page is too narrow),
-      --  each row as tall as its tallest cell, header rows on a ground.
-      --  False, and nothing laid out, for any other HTML block.
-      function Laid_As_Table (N : Node; X : Integer; W : Positive; Tight : Boolean) return Boolean is
+      --  A pipe table (block Id), or an HTML block that is a table and
+      --  nothing else (Libellus.Markup), drawn as one: a grid of cells, each
+      --  column as wide as its widest cell needs (narrowed in proportion
+      --  when the page is too narrow), each row as tall as its tallest cell,
+      --  header rows on a ground; a pipe table's cell aligned as its column
+      --  says, when it fits on one line. False, and nothing laid out, for
+      --  any other HTML block, or a table too large to draw as a grid.
+      function Laid_As_Table (Id : Node_Id; N : Node; X : Integer; W : Positive; Tight : Boolean) return Boolean is
          use Libellus.Markup;
-         Most  : constant := 4_096;
-         Cells : Cell_Array (1 .. Most);
-         Count : Natural;
-         Ok    : Boolean;
+         use type Libellus.Pipe_Tables.Alignment;
+         Most   : constant := 4_096;
+         Cells  : Cell_Array (1 .. Most);
+         --  A pipe table's cell: its inlines (none for a cell its row lacks),
+         --  and its column's alignment.
+         Roots  : array (1 .. Most) of Libellus.Inlines.Inline_Id := [others => Libellus.Inlines.No_Inline];
+         Aligns : array (1 .. Most) of Libellus.Pipe_Tables.Alignment := [others => Libellus.Pipe_Tables.None];
+         Own_W  : array (1 .. Most) of Natural := [others => 0];
+         Count  : Natural := 0;
+         Ok     : Boolean;
+
+         --  The pipe table's rows and cells, from its inlines.
+         procedure Read_Pipe_Table is
+            Root  : constant Libellus.Inlines.Inline_Id :=
+              (if Id in Text.Root_Of'Range then Text.Root_Of (Id) else Libellus.Inlines.No_Inline);
+            Row   : Libellus.Inlines.Inline_Id;
+            Cell  : Libellus.Inlines.Inline_Id;
+            R     : Natural := 0;
+            Delim : constant Line :=
+              (if N.First_Line + 1 in D.Lines'Range then D.Lines (N.First_Line + 1) else (0, 1, 0));
+         begin
+            Ok := Root in Text.Nodes'Range and then N.Columns >= 1;
+            if not Ok then
+               return;
+            end if;
+            Row := Text.Nodes (Root).First_Child;
+            while Row in Text.Nodes'Range loop
+               R := R + 1;
+               Cell := Text.Nodes (Row).First_Child;
+               declare
+                  I     : Positive :=
+                    (if Delim.First in Source'Range and then Delim.Last <= Source'Last
+                     then Libellus.Pipe_Tables.Row_Start (Source, Delim.First, Delim.Last) else 1);
+                  CF    : Positive;
+                  CL    : Natural;
+                  Found : Boolean := False;
+               begin
+                  for Column in 1 .. N.Columns loop
+                     if Count >= Most then
+                        Ok := False;
+                        return;
+                     end if;
+                     Count := Count + 1;
+                     Cells (Count) := (Row => R, Column => Column, Header => R = 1, First => 1, Last => 0);
+                     if Cell in Text.Nodes'Range then
+                        Roots (Count) := Cell;
+                        Cell := Text.Nodes (Cell).Next;
+                     end if;
+                     if Delim.First in Source'Range and then Delim.Last <= Source'Last then
+                        Libellus.Pipe_Tables.Next_Cell (Source, Delim.Last, I, CF, CL, Found);
+                        if Found then
+                           Aligns (Count) := Libellus.Pipe_Tables.Align_Of (Source, CF, CL);
+                        end if;
+                     end if;
+                  end loop;
+               end;
+               Row := Text.Nodes (Row).Next;
+            end loop;
+         end Read_Pipe_Table;
          Pad   : constant Positive := Gap / 2 + 1;
          Rule  : constant Positive := Unit;
       begin
@@ -775,8 +925,12 @@ package body Lector.Pages is
          then
             return False;
          end if;
-         Read_Table (Source, D.Lines (N.First_Line).First, D.Lines (N.Last_Line).Last, Cells, Count, Ok);
-         if not Ok then
+         if N.Kind = Pipe_Table then
+            Read_Pipe_Table;
+         else
+            Read_Table (Source, D.Lines (N.First_Line).First, D.Lines (N.Last_Line).Last, Cells, Count, Ok);
+         end if;
+         if not Ok or else Count = 0 then
             return False;
          end if;
          declare
@@ -811,8 +965,9 @@ package body Lector.Pages is
                   Y_Was        : constant Natural := Y;
                   Widest       : Natural := 0;
                begin
-                  Direct := True;
-                  Flow (No_Node, Body_Size, Cells (C).Header, 0, 1_000_000, Cells (C).First, Cells (C).Last);
+                  Direct := Cells (C).Last >= Cells (C).First;   --  an HTML cell: the source's own positions
+                  Flow (No_Node, Body_Size, Cells (C).Header, 0, 1_000_000, Cells (C).First, Cells (C).Last,
+                        From => Roots (C));
                   Direct := False;
                   for I in Natural (Items_Were) + 1 .. Natural (P.Items.Length) loop
                      Widest := Natural'Max (Widest, P.Items (I).X + P.Items (I).W);
@@ -837,10 +992,19 @@ package body Lector.Pages is
                         others => <>));
                   while K <= Count and then Cells (K).Row = R loop
                      Y := Row_Top + Pad;
-                     Direct := True;
-                     Flow (No_Node, Body_Size, Cells (K).Header, Col_X (Cells (K).Column) + Pad,
-                           Positive'Max (1, Col_W (Cells (K).Column)), Cells (K).First, Cells (K).Last);
-                     Direct := False;
+                     declare
+                        Room  : constant Natural := Col_W (Cells (K).Column);
+                        Shift : constant Natural :=
+                          (if Own_W (K) >= Room then 0
+                           elsif Aligns (K) = Libellus.Pipe_Tables.Right then Room - Own_W (K)
+                           elsif Aligns (K) = Libellus.Pipe_Tables.Center then (Room - Own_W (K)) / 2
+                           else 0);
+                     begin
+                        Direct := Cells (K).Last >= Cells (K).First;
+                        Flow (No_Node, Body_Size, Cells (K).Header, Col_X (Cells (K).Column) + Pad + Shift,
+                              Positive'Max (1, Room - Shift), Cells (K).First, Cells (K).Last, From => Roots (K));
+                        Direct := False;
+                     end;
                      Bottom := Natural'Max (Bottom, Y + Pad);
                      if Cells (K).Header then
                         P.Items.Reference (Ground_At).H := 1;   --  a header row: on a ground
@@ -867,7 +1031,8 @@ package body Lector.Pages is
 
             begin
                for C in 1 .. Count loop
-                  Natural_W (Cells (C).Column) := Natural'Max (Natural_W (Cells (C).Column), One_Line_Width (C));
+                  Own_W (C) := One_Line_Width (C);
+                  Natural_W (Cells (C).Column) := Natural'Max (Natural_W (Cells (C).Column), Own_W (C));
                end loop;
                for C in Widths'Range loop
                   Sum := Sum + Natural_W (C);
@@ -892,6 +1057,75 @@ package body Lector.Pages is
          end;
          return True;
       end Laid_As_Table;
+
+      --  An HTML block that is one audio or video element and nothing else
+      --  (its sources, and a description in text and the inline tags), drawn
+      --  as a box: what the element is, its file, its description. Nothing
+      --  is played or fetched. False, and nothing laid out, for any other.
+      function Laid_As_Media (N : Node; X : Integer; W : Positive; Tight : Boolean) return Boolean is
+         use Libellus.Markup;
+         First, Last : Natural;
+         Kind        : Tag_Name := None;
+         M           : Tag;
+         I           : Positive;
+         Pad         : constant Positive := Gap / 2 + 1;
+      begin
+         if N.Kind /= HTML_Block or else N.First_Line not in D.Lines'Range or else N.Last_Line not in D.Lines'Range
+           or else D.Lines (N.First_Line).First not in Source'Range
+           or else D.Lines (N.Last_Line).Last > Source'Last or else W <= 4 * Pad
+         then
+            return False;
+         end if;
+         First := D.Lines (N.First_Line).First;
+         Last := D.Lines (N.Last_Line).Last;
+         while First <= Last and then Source (First) in ' ' | ASCII.HT loop
+            First := First + 1;
+         end loop;
+         while Last >= First and then Source (Last) in ' ' | ASCII.HT | ASCII.LF | ASCII.CR loop
+            Last := Last - 1;
+         end loop;
+         if First > Last or else Source (First) /= '<' then
+            return False;
+         end if;
+         Read_Tag (Source, First, Last, M);
+         if M.Name not in Audio | Video or else M.Closing then
+            return False;
+         end if;
+         Kind := M.Name;
+         --  Every tag after it: a source, an inline tag, and last its closing tag.
+         I := M.Last + 1;
+         while I <= Last loop
+            if Source (I) = '<' then
+               Read_Tag (Source, I, Last, M);
+               if M.Name = Kind and then M.Closing then
+                  exit when M.Last = Last;
+                  return False;   --  more after its end
+               elsif M.Name in Structure | Audio | Video then
+                  return False;
+               elsif M.Name /= None then
+                  I := M.Last;
+               end if;
+            end if;
+            I := I + 1;
+         end loop;
+         if I > Last then
+            return False;   --  never closed
+         end if;
+         declare
+            Top    : constant Natural := Y;
+            Box_At : constant Positive := Natural (P.Items.Length) + 1;
+         begin
+            Add ((Kind => Box, X => X, Y => Top, W => W, H => 0, Paint => Th.Ground, others => <>));
+            Y := Y + Pad;
+            Direct := True;
+            Flow (No_Node, Body_Size, False, X + Pad, W - 2 * Pad, First, Last);
+            Direct := False;
+            Y := Y + Pad;
+            P.Items.Reference (Box_At).H := Y - Top;
+            Y := Y + (if Tight then Gap / 3 else Gap);
+         end;
+         return True;
+      end Laid_As_Media;
 
       procedure Blocks_Of (Parent : Node_Id; X : Integer; W : Positive; Tight : Boolean; Depth : Natural);
 
@@ -965,7 +1199,9 @@ package body Lector.Pages is
       --  in a box, raw HTML in the label colour.
       procedure Lay_Code (N : Node; X : Integer; W : Positive; Tight : Boolean) is
       begin
-            if N.Kind = Code_Block or else not Laid_As_Table (N, X, W, Tight) then
+            if N.Kind in Code_Block | Pipe_Table
+              or else (not Laid_As_Table (No_Node, N, X, W, Tight) and then not Laid_As_Media (N, X, W, Tight))
+            then
                declare
                   Pad : constant Positive := Gap / 2 + 1;
                   Top : constant Natural := Y;
@@ -1073,6 +1309,10 @@ package body Lector.Pages is
                Y := Y + Unit * 2 + Gap * 3 / 2;
             when Code_Block | HTML_Block =>
                Lay_Code (N, X, W, Tight);
+            when Pipe_Table =>
+               if not Laid_As_Table (Id, N, X, W, Tight) then
+                  Lay_Code (N, X, W, Tight);   --  too large for a grid: shown as written
+               end if;
             when Block_Quote =>
                Lay_Quote (Id, X, W, Depth);
             when List =>

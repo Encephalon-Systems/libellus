@@ -506,11 +506,16 @@ begin
             end if;
          end;
          Fit (Win, C);
+         Lector.Pictures.Begin_Drawing;
          Screen;
          Show (Win, C);
          Frames := Frames - 1;
          declare
-            E : Event := Next (Win, (if Frames < Natural'Last then 0.05 elsif Fetch_Wait then 0.25 else 60.0));
+            Wait : constant Duration :=
+              (if Frames < Natural'Last then 0.05
+               else Duration'Min ((if Fetch_Wait then 0.25 else 60.0),
+                                  Duration'Max (0.005, Lector.Pictures.Wake_In)));
+            E : Event := Next (Win, Wait);
          begin
             while E.Kind /= Nothing and then not Leave loop
                Handle (E, Leave);

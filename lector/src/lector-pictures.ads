@@ -1,5 +1,9 @@
---  Pictures for the page: a PNG, JPEG or TIFF file (its first page) read by
---  Pictura and scaled down, never up, to a column's width.
+--  Pictures for the page: a PNG, JPEG, TIFF (its first page), GIF or WebP
+--  file read by Pictura and scaled down, never up, to a column's width. An
+--  animation (GIF, WebP, APNG) plays: each frame scaled once, the one drawn
+--  chosen by the clock, each shown for its own delay, as often as the file
+--  says (or for ever). Past Max_Animation bytes of scaled frames, only
+--  the frames read until then are played.
 --
 --  A file on this machine is read, named relative to the document's
 --  folder. A picture on the web (https: only) is fetched only once the
@@ -14,6 +18,7 @@ with Tabula.Canvases;
 package Lector.Pictures is
 
    Max_File : constant := 64 * 2**20;   --  bytes: a larger file is not read
+   Max_Animation : constant := 192 * 2**20;   --  bytes of scaled frames kept for one animation
 
    --  The picture Address names, Folder being the document's (with its
    --  final '/', or "" for the current one), at most Width pixels wide:
@@ -26,6 +31,11 @@ package Lector.Pictures is
    --  Draw at X, Y the picture Load gave W pixels wide for Folder and
    --  Address; nothing if it gave none.
    procedure Draw (C : in out Tabula.Canvases.Canvas; X, Y : Integer; Folder, Address : String; W : Positive);
+
+   --  Before the page is drawn: no animation drawn yet. After it, Wake_In
+   --  says how soon one drawn shows its next frame (an hour when none).
+   procedure Begin_Drawing;
+   function Wake_In return Duration;
 
    --  Whether Address could name a file here: no scheme, no "//" host.
    function Is_Local (Address : String) return Boolean;
