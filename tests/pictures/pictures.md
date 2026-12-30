@@ -1,7 +1,9 @@
 # Pictures
 
-Five photographs from Wikimedia Commons, for testing how pictures are read
-and shown. Their authors and licences are in [CREDITS.md](CREDITS.md).
+Pictures from Wikimedia Commons, for testing how pictures are read and
+shown: five JPEG photographs first, then two files for each other codec
+Pictura reads (PNG, TIFF, GIF still and animated, WebP lossless and lossy).
+Their authors and licences are in [CREDITS.md](CREDITS.md).
 
 ## A lone hiker on a rock above forested mountains
 
@@ -22,6 +24,58 @@ and shown. Their authors and licences are in [CREDITS.md](CREDITS.md).
 ## Dawn over Lake Titicaca in Peru
 
 ![Dawn over Lake Titicaca in Peru](lake.jpg "Diego Delso, CC BY-SA 4.0")
+
+## PNG: a Venn diagram, with transparency
+
+![A four-set Venn diagram on a transparent background](venn.png "Watchduck (Tilman Piesk), CC BY 3.0")
+
+## PNG: the Hall effect
+
+![A diagram of the Hall effect in a conducting plate](hall_effect.png "Peo, CC BY-SA 3.0")
+
+## TIFF: a cervical vertebra, with alpha, LZW
+
+![A drawing of a cervical vertebra](vertebra.tif "Mirana Gavami, CC BY-SA 4.0")
+
+## TIFF: a parasitic copepod, in grey, LZW
+
+![A grey figure of the parasitic copepod Lepeophtheirus elegans](copepod.tif "Balu Alagar Venmathi Maran et al., CC BY 4.0")
+
+## GIF: a map of North Hamgyong Province
+
+![A map of North Hamgyong Province, North Korea](hamhung.gif "Zinghe, CC BY-SA 4.0")
+
+## GIF: a map of the Victorian goldfields
+
+![A map of the goldfields of Victoria, Australia](goldfields.gif "Earth Source, CC BY-SA 4.0")
+
+## GIF, animated: a knight's tour
+
+![A knight's tour drawn move by move on a chessboard](knights_tour.gif "Ilmari Karonen, CC0")
+
+## GIF, animated: the retrograde motion of Mars in 2003
+
+![Mars seen from Earth looping back across the sky in 2003](mars.gif "Eugene Alvin Villar (seav), CC BY-SA 4.0")
+
+## GIF, animated: a zipper
+
+![A zipper opening and closing](zipper.gif "DemonDeLuxe (Dominique Toussaint), CC BY-SA 3.0")
+
+## WebP, lossless: the RGB, HSL and HSV spectra
+
+![Three colour spectra, RGB, HSL and HSV](spectrum.webp "Lovebuny, CC0")
+
+## WebP, lossless: a tilt table test
+
+![A chart of heart rate and blood pressure in a tilt table test](tilt_table.webp "Salah AM Said, CC BY 4.0")
+
+## WebP, lossy: St. Hovhannes church of Sisian
+
+![St. Hovhannes church in Sisian, Armenia](church.webp "Sarkisianarto, CC BY-SA 4.0")
+
+## WebP, lossy: the Advanced LIGO noise curve
+
+![A chart of the Advanced LIGO detector's noise against frequency](ligo.webp "Stefan L. Danilishin, Farid Ya. Khalili, Haixing Miao, CC BY-SA 4.0")
 
 ## A picture inside a link
 
