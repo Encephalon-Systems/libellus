@@ -56,6 +56,7 @@ with Tabula.Widgets;        use Tabula.Widgets;
 with Tabula.Windows;        use Tabula.Windows;
 with Lector.Pages;          use Lector.Pages;
 with Lector.Asking;
+with Scriptor.Recovery;
 with Lector.Pictures;
 with Lector.Tree;
 use type Lector.Tree.Row_Kind;
@@ -77,7 +78,7 @@ procedure Scriptor.Main is
    procedure Usage is
    begin
       Ada.Text_IO.Put_Line ("usage: scriptor [FILE | FOLDER] [--shot OUT.ppm [WIDTH HEIGHT]] "
-                            & "[--frames N] [--no-files] [--keys KEYS]");
+                            & "[--frames N] [--no-files] [--keys KEYS [--then-wait]]");
       Set_Exit_Status (Failure);
    end Usage;
 
@@ -112,6 +113,21 @@ procedure Scriptor.Main is
 
    --  Pictures on the web: fetched only if the writer says so, for each document.
    Web_Box      : Lector.Asking.Box;
+
+   --  Unsaved work, kept a few seconds after each change (Scriptor.Recovery),
+   --  and offered back when the document is next opened.
+   Quiet_For    : constant Duration := 2.0;    --  after the last change
+   Kept_Within  : constant Duration := 30.0;   --  however long the typing goes on
+   Recover_Box  : Lector.Asking.Box;
+   Recovered    : Unbounded_String;           --  the work the box offers
+   Kept_Version : Natural := Natural'Last;    --  the text last kept, by Version
+   Seen_Version : Natural := Natural'Last;
+   Changed_At   : Ada.Calendar.Time := Ada.Calendar.Clock;   --  the last change
+   Unkept_Since : Ada.Calendar.Time := Ada.Calendar.Clock;   --  the first change not kept
+   Copy_Kept    : Boolean := False;           --  a copy of this document is in the state folder
+   --  Save automatically (File menu): the document itself is saved once
+   --  the changes have been quiet, remembered between uses.
+   Auto_Save    : Boolean := Scriptor.Recovery.Setting ("autosave") = "on";
    Web_Answered : Boolean := False;
    Seen_Arrived : Natural := 0;
 
@@ -188,7 +204,7 @@ procedure Scriptor.Main is
 
    --  The menus' items.
    type Item is
-     (New_Item, Open_Item, Save_Item, Save_As_Item, Files_Item, Quit_Item,
+     (New_Item, Open_Item, Save_Item, Save_As_Item, Auto_Save_Item, Files_Item, Quit_Item,
       Undo_Item, Redo_Item, Cut_Item, Copy_Item, Paste_Item, Select_All_Item, Find_Item, Replace_Item,
       Bold_Item, Italic_Item, Underline_Item, Strike_Item, Highlight_Item,
       Paragraph_Item, H1_Item, H2_Item, H3_Item, H4_Item, H5_Item, H6_Item,
@@ -286,6 +302,12 @@ procedure Scriptor.Main is
    procedure Open_Document (Name : String) is
       Full : constant String := Ada.Directories.Full_Name (Name);
    begin
+      --  Only opened over unsaved changes once the user has said to let them go.
+      if Length (Path) > 0 and then Modified (B) then
+         Scriptor.Recovery.Forget (To_String (Path));
+      end if;
+      Copy_Kept := False;
+      Recover_Box.Open := False;
       if Ada.Directories.Exists (Full) then
          Load (B, Read_File (Full));
          Note_Is := Null_Unbounded_String;
@@ -303,6 +325,17 @@ procedure Scriptor.Main is
       Scroll := 0;
       Follow := True;
       In_Files := False;
+      Kept_Version := Version (B);
+      Seen_Version := Version (B);
+      --  Work kept from before, not saved: offered back, when it differs.
+      if Scriptor.Recovery.Has (Full) then
+         Recovered := To_Unbounded_String (Scriptor.Recovery.Kept (Full));
+         if To_String (Recovered) = Scriptor.Buffers.Text (B) then
+            Scriptor.Recovery.Forget (Full);
+         else
+            Lector.Asking.Ask (Recover_Box);   --  the copy is not this text's: kept as it is
+         end if;
+      end if;
    exception
       when E : others =>
          Note_Is := To_Unbounded_String (Ada.Directories.Simple_Name (Name) & " cannot be opened" & Reason (E));
@@ -332,6 +365,10 @@ procedure Scriptor.Main is
       end if;
       Mark_Saved (B);
       Ok := True;
+      Scriptor.Recovery.Forget (Name);   --  saved: the copy is not needed
+      if Name = To_String (Path) then
+         Copy_Kept := False;
+      end if;
    exception
       when E : others =>
          if SIO.Is_Open (F) then
@@ -716,6 +753,7 @@ procedure Scriptor.Main is
    is (case I is
           when New_Item => "New…", when Open_Item => "Open…", when Save_Item => "Save",
           when Save_As_Item => "Save as…",
+          when Auto_Save_Item => (if Auto_Save then "Stop saving automatically" else "Save automatically"),
           when Files_Item => (if Show_Files then "Hide the files" else "Show the files"),
           when Quit_Item => "Quit",
           when Undo_Item => "Undo", when Redo_Item => "Redo", when Cut_Item => "Cut", when Copy_Item => "Copy",
@@ -1048,6 +1086,8 @@ procedure Scriptor.Main is
          Replace_Asked := Null_Unbounded_String;
          Save_To (Full, Ok);
          if Ok then
+            Scriptor.Recovery.Forget (To_String (Path));   --  the work is saved, elsewhere
+            Copy_Kept := False;
             Path := To_Unbounded_String (Full);
             Set_Folder (P, Folder & "/");
             Lector.Tree.Load (Files, Folder);
@@ -1103,9 +1143,59 @@ procedure Scriptor.Main is
       if Modified (B) and then Asked /= Leave_Waits then
          Asked := Leave_Waits;
       else
+         if Modified (B) and then Length (Path) > 0 then
+            Scriptor.Recovery.Forget (To_String (Path));   --  the changes let go, as asked
+         end if;
          Leave := True;
       end if;
    end Quit;
+
+   --  Each frame: the unsaved work kept (or, with Save automatically, the
+   --  document saved) once the changes have been quiet for Quiet_For, and
+   --  at least every Kept_Within while they go on.
+   procedure Keep_Work (Now : Ada.Calendar.Time := Ada.Calendar.Clock) is
+      use type Ada.Calendar.Time;
+      Ok  : Boolean;
+   begin
+      if Length (Path) = 0 or else Recover_Box.Open then
+         return;   --  nothing to keep, or the old copy waits for an answer
+      end if;
+      if Version (B) /= Seen_Version then
+         if Kept_Version = Seen_Version then
+            Unkept_Since := Now;
+         end if;
+         Seen_Version := Version (B);
+         Changed_At := Now;
+      end if;
+      if not Modified (B) then
+         if Copy_Kept then   --  undone back to what is saved
+            Scriptor.Recovery.Forget (To_String (Path));
+            Copy_Kept := False;
+         end if;
+         Kept_Version := Version (B);
+         return;
+      end if;
+      if Kept_Version = Version (B)
+        or else (Now - Changed_At < Quiet_For and then Now - Unkept_Since < Kept_Within)
+      then
+         return;
+      end if;
+      if Auto_Save and then Now - Changed_At >= Quiet_For then
+         Save_To (To_String (Path), Ok);
+         if Ok then
+            Kept_Version := Version (B);
+            return;
+         end if;   --  not saved (Save_To says why): kept as a copy instead
+      end if;
+      Scriptor.Recovery.Keep (To_String (Path), Scriptor.Buffers.Text (B), Ok);
+      Kept_Version := Version (B);   --  tried: not again until the next change
+      if Ok then
+         Copy_Kept := True;
+      else
+         Note_Is := To_Unbounded_String ("Unsaved work cannot be kept in " & Scriptor.Recovery.State_Folder
+                                         & ": save often");
+      end if;
+   end Keep_Work;
 
    --  Find, or Find and replace: the bar asks what to look for; a
    --  selection on one line is the first guess.
@@ -1153,6 +1243,12 @@ procedure Scriptor.Main is
          when Open_Item => Show_The_Files;
          when Save_Item => Save;
          when Save_As_Item => Ask_Save_As;
+         when Auto_Save_Item =>
+            Auto_Save := not Auto_Save;
+            Scriptor.Recovery.Set_Setting ("autosave", (if Auto_Save then "on" else "off"));
+            Note_Is := To_Unbounded_String
+              ((if Auto_Save then "Changes are saved a few seconds after you stop typing"
+                else "Saved only when you say: unsaved work is still kept against a crash"));
          when Files_Item =>
             Show_Files := not Show_Files;
             In_Files := Show_Files and then not Has_Document;
@@ -1572,6 +1668,12 @@ procedure Scriptor.Main is
          Lector.Asking.Ask (Web_Box);
       end if;
       Lector.Asking.Draw (Web_Box, Look (P).all, C, "PICTURES ON THE WEB", Web_Question, "Fetch pictures", "Not now");
+      Lector.Asking.Draw
+        (Recover_Box, Look (P).all, C, "UNSAVED WORK",
+         "Scriptor was closed before the last changes to " & Ada.Directories.Simple_Name (To_String (Path))
+         & " were saved, and kept them. Restore them? They come back as one change, so Undo returns to the"
+         & " saved document. Not now keeps them until this document is changed.",
+         "Restore the changes", "Not now");
    end Screen;
 
    ------------------------------------------------------------- keys
@@ -2095,6 +2197,29 @@ procedure Scriptor.Main is
          Pointer_X := E.X;   --  also while a menu is open: for the pointer's look
          Pointer_Y := E.Y;
       end if;
+      if Recover_Box.Open then
+         declare
+            Said : Lector.Asking.Answer;
+         begin
+            Lector.Asking.Handle (Recover_Box, E, Said);
+            case Said is
+               when Lector.Asking.Yes =>
+                  Select_All (B);
+                  Insert (B, To_String (Recovered));
+                  Text_Start (B);
+                  Copy_Kept := True;   --  the copy is this text now
+                  Note_Is := To_Unbounded_String ("The unsaved changes are back: Ctrl+S saves them, Undo leaves them");
+                  Edited;
+               when Lector.Asking.No =>
+                  Note_Is := To_Unbounded_String ("The unsaved changes are kept until this document is changed");
+               when Lector.Asking.None =>
+                  if E.Kind = Close then
+                     Leave := True;
+                  end if;
+            end case;
+         end;
+         return;
+      end if;
       if Web_Box.Open then
          Web_Box_Event (E, Leave);
          return;
@@ -2363,6 +2488,15 @@ begin
          if Option ("--keys") in 1 .. Argument_Count - 1 then
             Play (Argument (Option ("--keys") + 1));
          end if;
+         --  A test of keeping the work: the keys' changes seen, then a minute later.
+         if Option ("--then-wait") > 0 then
+            declare
+               use type Ada.Calendar.Time;
+            begin
+               Keep_Work;
+               Keep_Work (Ada.Calendar.Clock + 60.0);
+            end;
+         end if;
          Screen;
          C.Save (Argument (Shot + 1));
       end;
@@ -2393,6 +2527,7 @@ begin
                Forget_Layout (P);   --  a picture came: lay the page out with it
             end if;
          end;
+         Keep_Work;
          Fit (Win, C);
          Screen;
          Show (Win, C);
@@ -2419,4 +2554,15 @@ begin
          end;
       end loop;
    end;
+exception
+   when others =>
+      --  Whatever went wrong, the work is kept before Scriptor stops.
+      if Length (Path) > 0 and then Modified (B) then
+         declare
+            Ok : Boolean;
+         begin
+            Scriptor.Recovery.Keep (To_String (Path), Scriptor.Buffers.Text (B), Ok);
+         end;
+      end if;
+      raise;
 end Scriptor.Main;

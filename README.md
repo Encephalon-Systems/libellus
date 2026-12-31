@@ -110,7 +110,7 @@ bin/lector FILE.md --shot OUT.ppm 900 1000 # drawn without a display, saved
 *Scriptor* ("writer") edits a Markdown document as a document: you type on
 the drawn page, as in a word processor, and everything that changes the
 text has a button or a menu item. As in a word processor, menus keep the
-toolbar to one row: File (New, Open, Save, Save as, the files beside the
+toolbar to one row: File (New, Open, Save, Save as, Save automatically, the files beside the
 page, Quit; Alt+F), Edit (Undo, Redo, Cut, Copy, Paste, Select all, Find, Replace), the paragraph's
 style (named for the style at the cursor: Paragraph, Heading 1 to 6),
 Format (Bold, Italic, Underline, Strike, Highlight) and Lists (Bullets,
@@ -170,6 +170,20 @@ check.
 
 Undo and redo, cut, copy and paste, and the usual shortcuts (Ctrl+S, Z, Y,
 B, I, U for underline, E for code, K for a link, O for the files).
+
+Unsaved work is kept against a crash: two seconds after the changes
+stop (and every 30 seconds while they go on), a copy of the text is
+written to `~/.local/state/scriptor/recovery/` (or `$XDG_STATE_HOME`,
+or `SCRIPTOR_STATE`), readable by its owner only, written beside its
+place and renamed into it as a save is. Saving, undoing back to the saved
+text, or leaving and letting the changes go deletes it; if Scriptor goes
+wrong it keeps the work before it stops. When the document is next
+opened and a copy differs from it, a box offers it back: restored, it is
+one change, so Undo returns to the saved document; Not now keeps it until
+the document is changed. A copy is for the one path written in it, and a
+copy cut short or not Scriptor's is ignored. File: Save automatically
+saves the document itself two seconds after the typing stops (and keeps
+a copy when that save fails); it is remembered between uses.
 
 Find (Ctrl+F) asks on the status bar and selects the first match as you
 type; Enter goes to the next, Shift+Enter back, and the bar says which
