@@ -634,7 +634,8 @@ package body Lector.Pages is
                      Upto : constant Natural := Source_Of (T + Tag'Length - 1);
                   begin
                      if From > 0 and then Upto = From + Tag'Length - 1 then
-                        P.Checkboxes.Append (Checkbox_Place'(First => From, Last => Upto, Checked => M.Checked));
+                        P.Checkboxes.Append (Checkbox_Place'(First => From, Last => Upto, Checked => M.Checked,
+                                                             Is_Task => False));
                      end if;
                   end;
                   Put ((if M.Checked then "☑" else "☐"), Look, T);
@@ -800,6 +801,7 @@ package body Lector.Pages is
                      end;
                   when Emphasis => Slanted := (if Entering then Slanted + 1 else Slanted - 1);
                   when Strong   => Thick := (if Entering then Thick + 1 else Thick - 1);
+                  when Strikethrough => Struck := (if Entering then Struck + 1 else Struck - 1);
                   when Libellus.Inlines.Link | Image =>
                      if N.Kind = Image and then Caption then
                         --  Under its picture: the description alone, slanted.
@@ -1268,17 +1270,53 @@ package body Lector.Pages is
                end loop;
                while It /= No_Node loop
                   declare
+                     use type Libellus.Inlines.Task_Mark;
+                     --  A task item (GFM's "- [ ]"): its box, drawn as a
+                     --  checkbox in HTML is, in place of the bullet, or after
+                     --  the number. Its three bytes stand for the marker's
+                     --  three, so that the cursor and a click find it there.
+                     Mark_Of : constant Libellus.Inlines.Task_Mark :=
+                       (if It in Text.Task_Of'Range then Text.Task_Of (It) else Libellus.Inlines.No_Task);
+                     Box_At : constant Natural := (if It in Text.Task_At'Range then Text.Task_At (It) else 0);
+                     Tasked : constant Boolean := Mark_Of /= Libellus.Inlines.No_Task and then Box_At > 0;
+                     Glyph  : constant String := (if Mark_Of = Libellus.Inlines.Ticked then "☑" else "☐");
                      Image  : constant String := Number'Image;
                      Marker : constant String :=
                        (if N.Ordered then Image (Image'First + 1 .. Image'Last) & N.Bullet
+                        elsif Tasked then Glyph
                         elsif Within = 0 then "•" elsif Within = 1 then "◦" else "▪");
                      Top    : constant Natural := Y;
                      Wide   : constant Natural := Measure (P, (Body_Size, Regular), Marker);
+                     Shift  : constant Natural :=
+                       (if Tasked and then N.Ordered then Measure (P, (Body_Size, Regular), Glyph & " ") else 0);
+
+                     --  The box's mark, at Left: its bytes are the marker's.
+                     procedure Box (Left : Integer) is
+                        Box_W : constant Natural := Measure (P, (Body_Size, Regular), Glyph);
+                        Box_H : constant Positive := Line_Height (P, (Body_Size, Regular));
+                     begin
+                        Add ((Kind => Pages.Text, Font => (Body_Size, Regular), X => Left,
+                              Y => Top, W => Box_W, H => Box_H,
+                              Words => To_Unbounded_String (Glyph), Paint => Th.Label, others => <>));
+                        for K in 1 .. Glyph'Length loop
+                           P.Sources.Replace_Element (P.Sources.Last_Index - Glyph'Length + K, Box_At + K - 1);
+                        end loop;
+                        P.Checkboxes.Append (Checkbox_Place'(First => Box_At, Last => Box_At + 2,
+                                                             Checked => Mark_Of = Libellus.Inlines.Ticked,
+                                                             Is_Task => True));
+                     end Box;
                   begin
-                     Add ((Kind => Pages.Text, Font => (Body_Size, Regular), X => X + Indent - Gap / 2 - Wide,
-                           Y => Top, W => Indent, H => Line_Height (P, (Body_Size, Regular)),
-                           Words => To_Unbounded_String (Marker), Paint => Th.Label, others => <>));
-                     Blocks_Of (It, X + Indent, Positive'Max (1, W - Indent), Tight => N.Tight,
+                     if Tasked and then not N.Ordered then
+                        Box (X + Indent - Gap / 2 - Wide);
+                     else
+                        Add ((Kind => Pages.Text, Font => (Body_Size, Regular), X => X + Indent - Gap / 2 - Wide,
+                              Y => Top, W => Indent, H => Line_Height (P, (Body_Size, Regular)),
+                              Words => To_Unbounded_String (Marker), Paint => Th.Label, others => <>));
+                        if Tasked then
+                           Box (X + Indent);
+                        end if;
+                     end if;
+                     Blocks_Of (It, X + Indent + Shift, Positive'Max (1, W - Indent - Shift), Tight => N.Tight,
                                 Depth => Depth + 1);
                      if Y = Top then
                         Y := Y + Line_Height (P, (Body_Size, Regular));   --  an empty item still takes its line
@@ -1363,12 +1401,13 @@ package body Lector.Pages is
    end Link_At;
 
    procedure Checkbox_At
-     (P : in out Page; X, Y : Integer; First, Last : out Natural; Checked, Found : out Boolean)
+     (P : in out Page; X, Y : Integer; First, Last : out Natural; Checked, Is_Task, Found : out Boolean)
    is
    begin
       First := 0;
       Last := 0;
       Checked := False;
+      Is_Task := False;
       Found := False;
       for Box of P.Checkboxes loop
          declare
@@ -1382,6 +1421,7 @@ package body Lector.Pages is
                First := Box.First;
                Last := Box.Last;
                Checked := Box.Checked;
+               Is_Task := Box.Is_Task;
                Found := True;
                return;
             end if;

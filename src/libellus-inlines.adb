@@ -571,7 +571,9 @@ package body Libellus.Inlines with SPARK_Mode is
               Post => Ready and then Delim_Used = Delim_Used'Old and then Brack_Top = Brack_Top'Old
                       and then C.Count >= C.Count'Old
          is
-            type Bottoms is array (Boolean, 0 .. 5) of Natural;   --  '*' is True
+            --  For each delimiter character: '_', '*' and GFM's '~'.
+            type Run_Char is range 0 .. 2;
+            type Bottoms is array (Run_Char, 0 .. 5) of Natural;
             Openers_Bottom : Bottoms := [others => [others => Bottom]];
             Closer         : Natural := 0;
             Count_At_Start : constant Inline_Id := C.Count with Ghost;
@@ -591,9 +593,9 @@ package body Libellus.Inlines with SPARK_Mode is
                                       and then Delim_Used = Delim_Used'Loop_Entry
                                       and then Brack_Top = Brack_Top'Loop_Entry
                                       and then C.Count >= C.Count'Loop_Entry
-                                      and then (for all Star in Boolean =>
+                                      and then (for all Which in Run_Char =>
                                                    (for all Slot in 0 .. 5 =>
-                                                      Openers_Bottom (Star, Slot) <= Delim_Used)));
+                                                      Openers_Bottom (Which, Slot) <= Delim_Used)));
                pragma Loop_Variant (Increases => Closer, Decreases => C.Delims (Closer).Count);
                --  A spent delimiter (none is left on the stack; for the
                --  proof, which needs the closer's count to fall) closes nothing.
@@ -602,12 +604,18 @@ package body Libellus.Inlines with SPARK_Mode is
                else
                   declare
                      Cl      : constant Delimiter := C.Delims (Closer);
-                     Slot    : constant Natural := (if Cl.Can_Open then 3 else 0) + Cl.Initial mod 3;
-                     Star    : constant Boolean := Cl.Ch = '*';
+                     Tilde   : constant Boolean := Cl.Ch = '~';
+                     --  cmark-gfm keeps one bottom for each length of a tilde run.
+                     Slot    : constant Natural :=
+                       (if Tilde then Cl.Initial mod 3 else (if Cl.Can_Open then 3 else 0) + Cl.Initial mod 3);
+                     Which   : constant Run_Char := (if Tilde then 2 elsif Cl.Ch = '*' then 1 else 0);
                      Opener  : Natural := Cl.Prev;
                      Found   : Boolean := False;
                   begin
-                     while Opener /= 0 and then Opener /= Bottom and then Opener /= Openers_Bottom (Star, Slot) loop
+                     --  Down to the bottoms by place, not by delimiter: one that
+                     --  is spent no longer lies on the stack, and the stack's
+                     --  indices rise with their places (as cmark-gfm's positions).
+                     while Opener > Bottom and then Opener > Openers_Bottom (Which, Slot) loop
                         pragma Loop_Invariant (Opener < Closer);
                         pragma Loop_Variant (Decreases => Opener);
                         declare
@@ -623,7 +631,53 @@ package body Libellus.Inlines with SPARK_Mode is
                         end;
                         Opener := C.Delims (Opener).Prev;
                      end loop;
-                     if Found then
+                     if Found and then Tilde then
+                        --  As cmark-gfm's strikethrough: runs of one length
+                        --  make it, of two lengths nothing; either way the
+                        --  opener, the closer and every delimiter between
+                        --  them are spent.
+                        declare
+                           O_Node    : constant Inline_Id := C.Delims (Opener).Node;
+                           C_Node    : constant Inline_Id := C.Delims (Closer).Node;
+                           Following : constant Natural := C.Delims (Closer).Next;
+                           Same      : constant Boolean := C.Delims (Opener).Count = C.Delims (Closer).Count;
+                           E         : Inline_Id := No_Inline;
+                           K         : Natural := Closer;
+                        begin
+                           if Same then
+                              New_Node (Strikethrough, 1, 0, E);
+                              if E = No_Inline then
+                                 pragma Assert (C.Count >= Count_At_Start);
+                                 return;
+                              end if;
+                              Wrap (O_Node, C_Node, E);
+                              Unlink (O_Node);
+                              Unlink (C_Node);
+                           end if;
+                           while K /= 0 and then K /= Opener loop
+                              pragma Loop_Invariant
+                                (Ready and then K <= Closer and then Closer <= Delim_Used
+                                 and then Opener < Closer
+                                 and then C.Count >= C.Count'Loop_Entry
+                                 and then Delim_Used = Delim_Used'Loop_Entry
+                                 and then Brack_Top = Brack_Top'Loop_Entry
+                                 and then (for all Which in Run_Char =>
+                                             (for all Slot in 0 .. 5 =>
+                                                Openers_Bottom (Which, Slot) <= Delim_Used)));
+                              pragma Loop_Variant (Decreases => K);
+                              declare
+                                 Below : constant Natural := C.Delims (K).Prev;
+                              begin
+                                 Remove_Delimiter (K);
+                                 K := Below;
+                              end;
+                           end loop;
+                           Remove_Delimiter (Opener);
+                           --  Spent: the count is what the closing loop's variant reads.
+                           C.Delims (Closer).Count := 0;
+                           Closer := Following;
+                        end;
+                     elsif Found then
                         declare
                            Use_Count : constant Positive :=
                              (if C.Delims (Closer).Count >= 2 and then C.Delims (Opener).Count >= 2 then 2 else 1);
@@ -683,7 +737,7 @@ package body Libellus.Inlines with SPARK_Mode is
                            end if;
                         end;
                      else
-                        Openers_Bottom (Star, Slot) := Cl.Prev;
+                        Openers_Bottom (Which, Slot) := Cl.Prev;
                         declare
                            Following : constant Natural := Cl.Next;
                         begin
@@ -727,39 +781,63 @@ package body Libellus.Inlines with SPARK_Mode is
                I := I + 1;
             end loop;
             declare
-               P_Before : constant Code_Point := Before (Start, First);
-               P_After  : constant Code_Point := After (I, Last);
-               Left     : constant Boolean :=
-                 not Is_Space_Point (P_After)
-                 and then (not Is_Punct_Point (P_After) or else Is_Space_Point (P_Before)
-                           or else Is_Punct_Point (P_Before));
-               Right    : constant Boolean :=
-                 not Is_Space_Point (P_Before)
-                 and then (not Is_Punct_Point (P_Before) or else Is_Space_Point (P_After)
-                           or else Is_Punct_Point (P_After));
-               Opens    : constant Boolean :=
-                 (if Ch = '*' then Left else Left and then (not Right or else Is_Punct_Point (P_Before)));
-               Closes   : constant Boolean :=
-                 (if Ch = '*' then Right else Right and then (not Left or else Is_Punct_Point (P_After)));
+               --  For '*' and '_', tildes beside the run are passed over, as
+               --  cmark-gfm does once strikethrough is on: what is beyond them
+               --  (or the line's edge) is what flanks it.
+               Back : Positive := Start;
+               Fore : Positive := I;
             begin
-               New_Node (Text, Start, I - 1, N);
-               if N = No_Inline then
-                  return;
+               if Ch /= '~' then
+                  while Back > First and then C.Text (Back - 1) = '~' loop
+                     pragma Loop_Invariant (Back in First + 1 .. Start);
+                     pragma Loop_Variant (Decreases => Back);
+                     Back := Back - 1;
+                  end loop;
+                  while Fore <= Last and then C.Text (Fore) = '~' loop
+                     pragma Loop_Invariant (Fore in I .. Last);
+                     pragma Loop_Variant (Increases => Fore);
+                     Fore := Fore + 1;
+                  end loop;
                end if;
-               Append_Child (Root, N);
-               if (Opens or else Closes) and then Delim_Used >= C.Delims'Last then
-                  Full := True;   --  never: Stack_Room is enough
-                  C.Result := Out_Of_Room;
-               elsif Opens or else Closes then
-                  Delim_Used := Delim_Used + 1;
-                  C.Delims (Delim_Used) :=
-                    (Node => N, Ch => Ch, Count => I - Start, Initial => I - Start, Can_Open => Opens,
-                     Can_Close => Closes, Prev => Delim_Top, Next => 0);
-                  if Delim_Top /= 0 then
-                     C.Delims (Delim_Top).Next := Delim_Used;
+               declare
+                  P_Before : constant Code_Point := Before (Back, First);
+                  P_After  : constant Code_Point := After (Fore, Last);
+                  Left     : constant Boolean :=
+                    not Is_Space_Point (P_After)
+                    and then (not Is_Punct_Point (P_After) or else Is_Space_Point (P_Before)
+                              or else Is_Punct_Point (P_Before));
+                  Right    : constant Boolean :=
+                    not Is_Space_Point (P_Before)
+                    and then (not Is_Punct_Point (P_Before) or else Is_Space_Point (P_After)
+                              or else Is_Punct_Point (P_After));
+                  --  A run of more than two tildes is text (cmark-gfm's strikethrough).
+                  Tilde_Run : constant Boolean := Ch = '~' and then I - Start <= 2;
+                  Opens    : constant Boolean :=
+                    (if Ch = '~' then Tilde_Run and then Left
+                     elsif Ch = '*' then Left else Left and then (not Right or else Is_Punct_Point (P_Before)));
+                  Closes   : constant Boolean :=
+                    (if Ch = '~' then Tilde_Run and then Right
+                     elsif Ch = '*' then Right else Right and then (not Left or else Is_Punct_Point (P_After)));
+               begin
+                  New_Node (Text, Start, I - 1, N);
+                  if N = No_Inline then
+                     return;
                   end if;
-                  Delim_Top := Delim_Used;
-               end if;
+                  Append_Child (Root, N);
+                  if (Opens or else Closes) and then Delim_Used >= C.Delims'Last then
+                     Full := True;   --  never: Stack_Room is enough
+                     C.Result := Out_Of_Room;
+                  elsif Opens or else Closes then
+                     Delim_Used := Delim_Used + 1;
+                     C.Delims (Delim_Used) :=
+                       (Node => N, Ch => Ch, Count => I - Start, Initial => I - Start, Can_Open => Opens,
+                        Can_Close => Closes, Prev => Delim_Top, Next => 0);
+                     if Delim_Top /= 0 then
+                        C.Delims (Delim_Top).Next := Delim_Used;
+                     end if;
+                     Delim_Top := Delim_Used;
+                  end if;
+               end;
             end;
          end Delimiter_Run;
 
@@ -1186,7 +1264,7 @@ package body Libellus.Inlines with SPARK_Mode is
          end Line_Feed;
 
          function Special (Ch : Character) return Boolean
-         is (Ch in ASCII.LF | '\' | '`' | '*' | '_' | '[' | ']' | '!' | '&' | '<' | ASCII.NUL);
+         is (Ch in ASCII.LF | '\' | '`' | '*' | '_' | '~' | '[' | ']' | '!' | '&' | '<' | ASCII.NUL);
 
       begin
          Delim_Top := 0;
@@ -1221,7 +1299,7 @@ package body Libellus.Inlines with SPARK_Mode is
                   when '`' =>
                      Backtick;
                      pragma Assert (I > Before or else Full);
-                  when '*' | '_' =>
+                  when '*' | '_' | '~' =>
                      Delimiter_Run;
                      pragma Assert (I > Before or else Full);
                   when '[' =>
@@ -1399,6 +1477,7 @@ package body Libellus.Inlines with SPARK_Mode is
       end record;
       type Span_Array is array (Node_Id range <>) of Span;
       Spans : Span_Array (1 .. D.Count);
+
    begin
       C.Count := 0;
       C.Text_Used := 0;
@@ -1407,6 +1486,21 @@ package body Libellus.Inlines with SPARK_Mode is
       C.Result := Read;
       C.Root_Of := [others => No_Inline];
       C.Hidden := [others => False];
+      C.Task_Of := [others => No_Task];
+      C.Task_At := [others => 0];
+
+      --  The task items, as the block parser found them.
+      for B in 1 .. D.Count loop
+         exit when B > C.Max_Blocks;
+         declare
+            At_Box : constant Natural := D.Nodes (B).Task_At;
+         begin
+            if D.Nodes (B).Kind = Item and then At_Box in Source'Range and then At_Box < Source'Last then
+               C.Task_Of (B) := (if Source (At_Box + 1) = ' ' then Unticked else Ticked);
+               C.Task_At (B) := At_Box;
+            end if;
+         end;
+      end loop;
 
       --  First the text of every paragraph and heading, and the
       --  definitions at the start of paragraphs (a link may use one that

@@ -582,8 +582,12 @@ package body Libellus.Blocks with SPARK_Mode is
          end if;
          Kind := Tags.Block_Start
            (Source, Next_Nonspace, Line_Last,
-            Can_Seven => Container_Kind /= Paragraph
-              and then not (not All_Closed and then not Blank and then Tip_Is (Paragraph)));
+            --  Type 7 cannot interrupt a paragraph whose containers all
+            --  matched this line; on a line that would be lazy it may, as
+            --  cmark (and so GitHub) has it, where commonmark.js keeps the
+            --  line in the paragraph: "> a" then "<b>" is a quote and an
+            --  HTML block.
+            Can_Seven => Container_Kind /= Paragraph);
          if Kind = 0 then
             return;
          end if;
@@ -701,8 +705,13 @@ package body Libellus.Blocks with SPARK_Mode is
             return;
          end if;
          --  The link reference definitions at the paragraph's start do not
-         --  count: if they are all it holds, this line is not an underline.
+         --  count: if they are all it holds, this line is not an underline,
+         --  nor any other block's start: it is the paragraph's text (spec
+         --  example 216, and as cmark reads "---" there too).
          if Only_Definitions (D.Nodes (Container)) then
+            Close_Unmatched;
+            Advance_Next_Nonspace;
+            Result := Opened_Leaf;
             return;
          end if;
          Close_Unmatched;
@@ -1099,15 +1108,32 @@ package body Libellus.Blocks with SPARK_Mode is
                      Finalize (Container, Line_No);
                   end if;
                elsif Offset <= Line_Last and then not Blank then
-                  declare
-                     Child : Node_Id;
-                  begin
-                     Add_Child (Paragraph, Child);
-                     if not Stopped then
-                        Advance_Next_Nonspace;
-                        Add_Line (To => Line_Last);
-                     end if;
-                  end;
+                  --  An item's task marker, before its first paragraph.
+                  if K = Item and then D.Nodes (Container).First_Child = No_Node
+                    and then D.Nodes (Container).Task_At = 0
+                    and then Next_Nonspace in Line_First .. Line_Last
+                    and then Line_Last - Next_Nonspace >= 3
+                    and then Source (Next_Nonspace) = '['
+                    and then Source (Next_Nonspace + 1) in ' ' | 'x' | 'X'
+                    and then Source (Next_Nonspace + 2) = ']'
+                    and then Source (Next_Nonspace + 3) in ' ' | ASCII.HT | ASCII.VT | ASCII.FF
+                  then
+                     D.Nodes (Container).Task_At := Next_Nonspace;
+                     Advance_Next_Nonspace;
+                     Advance_Offset (3, False);
+                     Find_Next_Nonspace;
+                  end if;
+                  if not Blank then
+                     declare
+                        Child : Node_Id;
+                     begin
+                        Add_Child (Paragraph, Child);
+                        if not Stopped then
+                           Advance_Next_Nonspace;
+                           Add_Line (To => Line_Last);
+                        end if;
+                     end;
+                  end if;
                end if;
             end;
          end if;

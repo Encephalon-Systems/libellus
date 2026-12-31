@@ -64,12 +64,13 @@ package Lector.Pages is
    --  says it; "" when there is none there.
    function Link_At (P : Page; X, Y : Integer) return String;
 
-   --  The checkbox (<input type="checkbox">) drawn at X, Y on the page:
-   --  where its tag is in the source, bytes First .. Last, and whether it
-   --  is checked. Found is False when there is none there. An editor
-   --  ticks one by writing its tag again.
+   --  The checkbox drawn at X, Y on the page, an <input type="checkbox">
+   --  or a task item's box (Is_Task, GFM's [ ] or [x]): where its tag or
+   --  marker is in the source, bytes First .. Last, and whether it is
+   --  checked. Found is False when there is none there. An editor ticks one
+   --  by writing its tag or marker again.
    procedure Checkbox_At
-     (P : in out Page; X, Y : Integer; First, Last : out Natural; Checked, Found : out Boolean);
+     (P : in out Page; X, Y : Integer; First, Last : out Natural; Checked, Is_Task, Found : out Boolean);
 
    ------------------------------------------------------ the page and its text
 
@@ -138,8 +139,9 @@ private
    type Style_Access is access Style;
 
    type Checkbox_Place is record
-      First, Last : Positive := 1;   --  its tag, in the source
+      First, Last : Positive := 1;   --  its tag or task marker, in the source
       Checked     : Boolean := False;
+      Is_Task     : Boolean := False;   --  a task item's [ ] or [x]
    end record;
    package Checkbox_Vectors is new Ada.Containers.Vectors (Positive, Checkbox_Place);
 

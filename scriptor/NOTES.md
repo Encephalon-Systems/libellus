@@ -3,6 +3,27 @@
 Decisions about Scriptor, the Markdown editor built on Libellus. Newest
 first.
 
+## Reliability: toward Platinum (2026-12-30)
+
+The owner: crash proof and reliable, after the GFM work, and "prove
+Libellus, Scriptor and Lector to Platinum if you can". Platinum (full
+functional correctness) is reached where there is a formal specification
+to prove against; elsewhere the aim is the highest level that means
+something:
+
+| Part | Aim | Proved against |
+|---|---|---|
+| Scriptor.Texts, Scriptor.Undo_Logs | Platinum | undo then redo gives back the exact text and cursor; a change does exactly what it says |
+| Scriptor.Buffers (editing, find, replace) | Platinum for each operation | a contract stating the text after it (find: the match is the first counted one after the cursor; replace all: every counted match replaced, nothing else) |
+| Libellus's safety (renderer, Markup, links) | Gold | raw HTML outside the safe set is always escaped; no `javascript:`, `vbscript:`, `file:` or non-picture `data:` link survives; output is valid UTF-8 |
+| Libellus's reader (blocks, inlines) | Silver, plus termination and Gold invariants | CommonMark is a prose spec with examples, not a formal one: the 650+ spec examples stay its test, and the proof shows no crash, no hang, bounded memory and well-formed trees |
+| Lector's and Scriptor's layout (Lector.Pages) | Silver, plus termination | no crash and no hang on any document |
+| Windows, files, fonts, the event loop | outside SPARK, kept thin | one top-level handler that keeps the work; autosave and recovery |
+
+For every proved unit: no recursion (stack measured with -fstack-usage),
+every allocation bounded, loop variants so every loop ends. Then
+GNATcoverage on the tests and coverage-guided fuzzing of the reader.
+
 ## Two modes, CommonMark and GFM (2026-12-30)
 
 The owner's decision: "let's compete with Typora ... I am willing to add

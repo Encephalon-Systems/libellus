@@ -72,6 +72,13 @@ package Libellus.Blocks with SPARK_Mode is
       --  Paragraph: a delimiter row under it did not match its last line.
       --  As in cmark-gfm, it then never becomes a table.
       Table_Tried   : Boolean := False;
+      --  Item: where its task list marker's "[" is in the source, or 0 when
+      --  it is not a task item (GFM: a list item whose first paragraph
+      --  begins with [ ], [x] or [X] and then a space, tab, vertical tab or
+      --  form feed). The marker is taken before the paragraph is opened, as
+      --  cmark-gfm does, so it is not the paragraph's text, and a marker with
+      --  only spaces after it leaves no paragraph open.
+      Task_At       : Natural := 0;
    end record;
 
    Max_Filled_Cells : constant := 16#8_0000#;

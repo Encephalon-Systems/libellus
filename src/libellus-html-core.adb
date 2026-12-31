@@ -341,6 +341,10 @@ package body Libellus.HTML.Core with SPARK_Mode is
                         if Alt = 0 then
                            Put ("<strong>");
                         end if;
+                     when Strikethrough =>
+                        if Alt = 0 then
+                           Put ("<del>");
+                        end if;
                      when Link =>
                         if Alt = 0 then
                            Put ("<a href=""");
@@ -396,6 +400,10 @@ package body Libellus.HTML.Core with SPARK_Mode is
                      when Strong =>
                         if Alt = 0 then
                            Put ("</strong>");
+                        end if;
+                     when Strikethrough =>
+                        if Alt = 0 then
+                           Put ("</del>");
                         end if;
                      when Link =>
                         if Alt = 0 then
@@ -489,6 +497,11 @@ package body Libellus.HTML.Core with SPARK_Mode is
             when Item =>
                if Entering then
                   Put ("<li>");
+                  --  A task item's checkbox, as cmark-gfm writes it.
+                  if Id in C.Task_Of'Range and then C.Task_Of (Id) /= No_Task then
+                     Put (if C.Task_Of (Id) = Ticked then "<input type=""checkbox"" checked="""" disabled="""" /> "
+                          else "<input type=""checkbox"" disabled="""" /> ");
+                  end if;
                else
                   Put ("</li>");
                   Cr;

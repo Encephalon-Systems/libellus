@@ -182,7 +182,7 @@ A list's first number is its start:
   - back to the second
 1. A new list starts when the marker type changes.
 
-- [ ] Task boxes are not CommonMark: this is text in brackets.
+- [ ] A task box: GFM, which Libellus reads, draws one; CommonMark keeps the brackets as text.
 
 A paragraph
 - can be interrupted by a bullet list.

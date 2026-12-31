@@ -1375,18 +1375,22 @@ procedure Scriptor.Main is
    end Note;
 
    --  Words as a reader counts them: runs of letters and digits, the
-   --  Markdown's marks not among them.
+   --  Markdown's marks not among them (a task's [x] is not a word).
    function Words_In (S : String) return String is
       Count   : Natural := 0;
       In_Word : Boolean := False;
    begin
-      for Ch of S loop
-         if Ch in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' or else Character'Pos (Ch) >= 16#80# then
+      for I in S'Range loop
+         if S (I) in 'x' | 'X' and then I > S'First and then I < S'Last
+           and then S (I - 1) = '[' and then S (I + 1) = ']'
+         then
+            In_Word := False;
+         elsif S (I) in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' or else Character'Pos (S (I)) >= 16#80# then
             if not In_Word then
                Count := Count + 1;
             end if;
             In_Word := True;
-         elsif Ch /= ''' then
+         elsif S (I) /= ''' then
             In_Word := False;
          end if;
       end loop;
@@ -2026,16 +2030,21 @@ procedure Scriptor.Main is
          Goal_X := -1;
          declare
             First, Last   : Natural;
-            Checked, Tick : Boolean;
+            Checked, Is_Task, Tick : Boolean;
          begin
             Ensure_Layout;
-            Checkbox_At (P, On_Column (E.X), E.Y - Page_Area.Y + Scroll, First, Last, Checked, Tick);
+            Checkbox_At (P, On_Column (E.X), E.Y - Page_Area.Y + Scroll, First, Last, Checked, Is_Task, Tick);
             if Tick then
-               --  A checkbox is ticked or not by writing its tag again: one edit, undone as one.
+               --  A checkbox is ticked or not by writing its tag (or a task
+               --  item's marker) again: one edit, undone as one.
                Place (B, First - 1);
                Place (B, Last, Extend => True);
-               Insert (B, (if Checked then "<input type=""checkbox"" disabled>"
-                           else "<input type=""checkbox"" checked disabled>"));
+               if Is_Task then
+                  Insert (B, (if Checked then "[ ]" else "[x]"));
+               else
+                  Insert (B, (if Checked then "<input type=""checkbox"" disabled>"
+                              else "<input type=""checkbox"" checked disabled>"));
+               end if;
             else
                Page_Go (On_Column (E.X), E.Y - Page_Area.Y + Scroll, Extend => False);
                Page_Drag := True;

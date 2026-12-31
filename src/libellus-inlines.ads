@@ -1,7 +1,9 @@
 --  The inline content of paragraphs and headings (the spec's part 6):
 --  backslash escapes, entity and numeric character references, code spans,
 --  emphasis, links and images, autolinks, raw HTML, hard and soft line
---  breaks, and the link reference definitions (part 4.7) that links use.
+--  breaks, and the link reference definitions (part 4.7) that links use;
+--  and GitHub Flavored Markdown's strikethrough (~one~ or ~~two~~ tildes,
+--  as cmark-gfm reads them) and task list items (Task_Of).
 --
 --  Each paragraph's or heading's lines are copied into one text, without
 --  the spaces that begin its lines, joined by line feeds; inlines are
@@ -29,6 +31,7 @@ package Libellus.Inlines with SPARK_Mode is
       Code,         --  Text (First .. Last); line feeds show as spaces
       Emphasis,
       Strong,
+      Strikethrough,   --  GFM's ~~text~~
       Link,         --  to Text (Dest_First .. Dest_Last), titled Text (Title_First .. Title_Last)
       Image,        --  likewise; its children are its description
       Raw_HTML,     --  Text (First .. Last), never passed on by the safe renderer
@@ -94,6 +97,19 @@ package Libellus.Inlines with SPARK_Mode is
 
    type Status is (Read, Out_Of_Room);
 
+   --  GFM's task list items: a list item whose first block is a paragraph
+   --  beginning with [ ], [x] or [X] and then a space or tab (or a vertical
+   --  tab or form feed, as cmark-gfm has it). The block parser takes the
+   --  marker (Blocks.Node.Task_At), so it is not the paragraph's text; these
+   --  are copied from there. Unlike cmark-gfm, which looks for "[x]" anywhere on
+   --  the line and reads only items whose marker starts their line, the
+   --  marker alone says whether it is ticked, and an item in a quote, in
+   --  another item on the same line, or after a blank first line is one
+   --  too, as the GFM spec says.
+   type Task_Mark is (No_Task, Unticked, Ticked);
+   type Task_Array is array (Blocks.Node_Id range <>) of Task_Mark;
+   type Place_Array is array (Blocks.Node_Id range <>) of Natural;
+
    type Content (Max_Text    : Natural;
                  Max_Inlines : Inline_Id;
                  Max_Blocks  : Blocks.Node_Id;
@@ -106,8 +122,12 @@ package Libellus.Inlines with SPARK_Mode is
       Nodes     : Inline_Array (1 .. Max_Inlines);
       Count     : Inline_Id := 0;
       Root_Of   : Root_Array (1 .. Max_Blocks) := [others => No_Inline];
-      --  A paragraph that was nothing but link reference definitions.
+      --  A paragraph that was nothing but link reference definitions (or a
+      --  task item's marker alone).
       Hidden    : Flag_Array (1 .. Max_Blocks) := [others => False];
+      --  An item's task marker, and where its "[" is in the source (0 for none).
+      Task_Of   : Task_Array (1 .. Max_Blocks) := [others => No_Task];
+      Task_At   : Place_Array (1 .. Max_Blocks) := [others => 0];
       Refs      : Reference_Array (1 .. Max_Refs);
       Ref_Count : Natural := 0;
       Labels    : String (1 .. Max_Labels);

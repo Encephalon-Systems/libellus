@@ -498,6 +498,8 @@ begin
    --  Pipe tables: GFM's 8 examples, and cases checked against cmark-gfm.
    Test_Cases ("tests/spec/tables.dat", 1580, "pipe table cases");
    Test_Damaged_Tables;
+   --  GFM's strikethrough and task lists: their examples, and cases checked against cmark-gfm.
+   Test_Cases ("tests/spec/gfm.dat", 8169, "GFM cases");
    --  A document is read on the stack (As_Spec, Safely), and the contracts
    --  make those frames larger: past the usual 8 MB for this one.
    declare
