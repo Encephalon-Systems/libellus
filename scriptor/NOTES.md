@@ -3,6 +3,58 @@
 Decisions about Scriptor, the Markdown editor built on Libellus. Newest
 first.
 
+## Two modes, CommonMark and GFM (2026-12-30)
+
+The owner's decision: "let's compete with Typora ... I am willing to add
+more GFM features. And if we add GFM features, then we need to provide two
+modes; CommonMark and GFM. If running CommonMark mode, GFM features
+generate as HTML." Then, asked: GFM is the default; the mode is guessed and
+then remembered; switching changes only new edits.
+
+- **GFM mode** (the default for a new document) writes GFM syntax: pipe
+  tables, `~~strike~~`, task list items `- [ ]` / `- [x]`, and bare web
+  addresses as GitHub's extended autolinks.
+- **CommonMark mode** writes the same features as the HTML a CommonMark
+  reader keeps (`<table>`, `<del>`/`<s>`, a disabled checkbox, `<https://…>`),
+  as the 2026-12-28 entry below laid out. Underline and highlight are HTML
+  in both modes; GFM has no mark for them.
+- **The mode is guessed on opening, then remembered.** GFM syntax in the
+  document means GFM; GFM features written only as HTML mean CommonMark; a
+  document with neither takes the default. Once chosen (or changed by
+  hand) Scriptor remembers it for that file, outside the Markdown, so the
+  document carries no marker.
+- **Switching rewrites nothing.** Text already written keeps its form;
+  what is typed or inserted afterwards uses the new mode. A document may
+  therefore hold both forms, and both are always read and drawn: Libellus
+  reads GFM syntax and the safe HTML set in either mode.
+- Nothing here changes Libellus's safety: raw HTML outside the safe set is
+  still shown as text, never run, and there is no JavaScript.
+
+### Toward Typora
+
+In order, each finished (tests, random edits, proof where SPARK) before the next:
+
+1. The Table button and the Table menu (insert, rows and columns, align),
+   in the mode's form.
+2. GFM reading in full: `~~strike~~`, task list items, extended autolinks
+   (pipe tables are read already).
+3. Find and replace; word and character count.
+4. Footnotes (`[^1]`, as GitHub reads them) and a heading outline pane.
+5. Export to HTML (the renderer exists) and then PDF.
+6. Later, each needing its own renderer (no JavaScript): math (`$…$`,
+   `$$…$$`), GitHub alerts (`> [!NOTE]`), diagrams.
+7. Last, by the owner's word ("We'll worry about spellchecker last"):
+   spell check, from Encephalon's lexicon.
+
+The aim, in the owner's words: "get Scriptor and Libellus to beat Typora."
+
+Diagrams, the owner's idea (2026-12-30): "We can make a diagram creation app
+that can be exported as TIFF and PNG." A separate app; a diagram is drawn
+there, exported as a picture and placed in the document, so Scriptor needs
+no diagram code and no JavaScript.
+The owner, on exporting: "any work done in the diagram app should first be
+screenshot as a TIFF by the app itself, and then also export as a PNG."
+
 ## Pipe tables are the default (2026-12-30)
 
 The owner's decision: "Add pipe tables, since it's almost universal. And

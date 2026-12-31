@@ -138,7 +138,7 @@ procedure Test_Random_Edits is
       X, Y        : Integer;
       H           : Natural;
    begin
-      case Roll (40) is
+      case Roll (44) is
          when 0 .. 9 =>
             declare
                Piece : constant String := To_String (Pieces (Pieces'First + Roll (Pieces'Length)));
@@ -260,6 +260,45 @@ procedure Test_Random_Edits is
                end if;
                Place (B, First);
             end if;
+         when 39 .. 42 =>   --  find and replace
+            declare
+               S    : constant String := Text (B);
+               From : constant Natural := Roll (S'Length + 1);
+               Long : constant Natural := Natural'Min (S'Length - From, 1 + Roll (4));
+               --  A piece of the text itself (it may start or end inside a
+               --  character), or a word that may not be there.
+               Pattern : constant String :=
+                 (if Roll (3) > 0 and then Long > 0 then S (S'First + From .. S'First + From + Long - 1)
+                  else (case Roll (4) is when 0 => "a", when 1 => "*", when 2 => "caf" & Character'Val (16#C3#)
+                        & Character'Val (16#A9#), when others => ""));
+               By : constant String :=
+                 (case Roll (5) is when 0 => "", when 1 => "x", when 2 => "- ", when 3 => "a" & LF & "b",
+                  when others => "**" & Character'Val (16#C3#) & Character'Val (16#A9#) & "**");
+               N  : Natural;
+               Ok : Boolean;
+            begin
+               case Roll (4) is
+                  when 0 =>
+                     Note ("find"); Find_Next (B, Pattern, Backward => Roll (2) = 0, Found => Ok);
+                  when 1 =>
+                     Note ("find-from"); Find (B, Pattern, Roll (S'Length + 1), Roll (2) = 0, Ok);
+                     if Ok and then Match_Number (B, Pattern) not in 1 .. Count_Matches (B, Pattern) then
+                        Fail ("a match found but not counted");
+                     end if;
+                  when 2 =>
+                     Note ("replace"); Replace_Found (B, Pattern, By, Ok);
+                  when others =>
+                     Note ("replace-all");
+                     declare
+                        Before : constant Natural := Count_Matches (B, Pattern);
+                     begin
+                        Replace_All (B, Pattern, By, N);
+                        if N /= Before then
+                           Fail ("replace all replaced a different count");
+                        end if;
+                     end;
+               end case;
+            end;
          when others =>
             Note ("leave-last-block");
             Caret (P, Cursor (B), X, Y, H, Found);

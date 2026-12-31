@@ -115,6 +115,28 @@ package Scriptor.Buffers with SPARK_Mode is
    --  Take away bytes First + 1 .. Last: one character the page shows.
    procedure Remove (B : in out Buffer; First, Last : Natural);
 
+   ------------------------------------------------------------- finding
+
+   --  Finding Pattern in the text: the letters A to Z match either case,
+   --  every other byte only itself, and a match never starts or ends
+   --  inside a character. An empty Pattern is never found.
+
+   --  The match nearest From and selects it: forward, the first starting
+   --  at or after From, else the first in the text; backward, the last
+   --  starting before From, else the last in the text.
+   procedure Find (B : in out Buffer; Pattern : String; From : Natural; Backward : Boolean; Found : out Boolean);
+   --  The next match after the selection (or before it, Backward).
+   procedure Find_Next (B : in out Buffer; Pattern : String; Backward : Boolean; Found : out Boolean);
+   --  Matches in the text, each counted after the one before it ends.
+   function Count_Matches (B : Buffer; Pattern : String) return Natural;
+   --  Which of them the selection is, from 1; 0 when it is none.
+   function Match_Number (B : Buffer; Pattern : String) return Natural;
+   --  The selection, when it is a match, becomes By (one step to undo);
+   --  then the next match is selected.
+   procedure Replace_Found (B : in out Buffer; Pattern, By : String; Found : out Boolean);
+   --  Every match becomes By, as one step to undo; Count of them.
+   procedure Replace_All (B : in out Buffer; Pattern, By : String; Count : out Natural);
+
    ------------------------------------------------------------- moving
 
    --  Extend: keep the anchor where it is, so the selection grows.

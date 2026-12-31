@@ -111,7 +111,7 @@ bin/lector FILE.md --shot OUT.ppm 900 1000 # drawn without a display, saved
 the drawn page, as in a word processor, and everything that changes the
 text has a button or a menu item. As in a word processor, menus keep the
 toolbar to one row: File (New, Open, Save, Save as, the files beside the
-page, Quit; Alt+F), Edit (Undo, Redo, Cut, Copy, Paste, Select all), the paragraph's
+page, Quit; Alt+F), Edit (Undo, Redo, Cut, Copy, Paste, Select all, Find, Replace), the paragraph's
 style (named for the style at the cursor: Paragraph, Heading 1 to 6),
 Format (Bold, Italic, Underline, Strike, Highlight) and Lists (Bullets,
 Numbers, No list, Indent more, Indent less). Code, Quote, Code block,
@@ -169,7 +169,17 @@ last 10. That undo gives the text back exactly is what the random edits
 check.
 
 Undo and redo, cut, copy and paste, and the usual shortcuts (Ctrl+S, Z, Y,
-B, I, U for underline, E for code, K for a link, O for the files). Saving
+B, I, U for underline, E for code, K for a link, O for the files).
+
+Find (Ctrl+F) asks on the status bar and selects the first match as you
+type; Enter goes to the next, Shift+Enter back, and the bar says which
+match it is of how many. Replace (Ctrl+H) adds a second field: Enter there
+replaces the match and goes to the next, Ctrl+Enter replaces every match
+as one undo step, and Tab moves between the fields. Letters match either
+case; a match never starts or ends inside a character; matches are counted
+from the start, each after the one before it ends, so what is counted,
+found and replaced are the same matches. The random edits find and replace
+as well. Saving
 writes a new file and renames it over the old, so a failed save leaves the
 old one whole.
 

@@ -136,7 +136,7 @@ procedure Scriptor.Main is
    To_Caret   : Boolean := False;      --  scroll the page to the cursor when it is next drawn
 
    --  Link and Picture ask where to, on the status bar; New asks for a name.
-   type Asking_For is (No_Address, Link_Address, Picture_Address, New_Name, Save_As_Name);
+   type Asking_For is (No_Address, Link_Address, Picture_Address, New_Name, Save_As_Name, Find_Text);
    Address_For : Asking_For := No_Address;
    --  While a name is asked for: what Tab found, a folder that is not
    --  there, or the drives; shown in place of the keys until the next key.
@@ -144,6 +144,12 @@ procedure Scriptor.Main is
    --  A file Save as would replace, once Enter has been pressed for it.
    Replace_Asked : Unbounded_String;
    Address     : Fenestra.Widgets.Text_Input;
+   --  Find (Ctrl+F) and Replace (Ctrl+H), on the status bar: what is
+   --  looked for, and what replaces it; both kept between uses.
+   Looked_For  : Fenestra.Widgets.Text_Input;
+   Put_Instead : Fenestra.Widgets.Text_Input;
+   Replacing   : Boolean := False;   --  the second field is shown
+   In_Replace  : Boolean := False;   --  the keys go to it
 
    Top_Line   : Positive := 1;     --  the first line shown
    Left_Px    : Natural := 0;      --  the text scrolled to the left, in pixels
@@ -183,12 +189,12 @@ procedure Scriptor.Main is
    --  The menus' items.
    type Item is
      (New_Item, Open_Item, Save_Item, Save_As_Item, Files_Item, Quit_Item,
-      Undo_Item, Redo_Item, Cut_Item, Copy_Item, Paste_Item, Select_All_Item,
+      Undo_Item, Redo_Item, Cut_Item, Copy_Item, Paste_Item, Select_All_Item, Find_Item, Replace_Item,
       Bold_Item, Italic_Item, Underline_Item, Strike_Item, Highlight_Item,
       Paragraph_Item, H1_Item, H2_Item, H3_Item, H4_Item, H5_Item, H6_Item,
       Bullets_Item, Numbers_Item, No_List_Item, Indent_Item, Outdent_Item);
    subtype File_Item is Item range New_Item .. Quit_Item;
-   subtype Edit_Item is Item range Undo_Item .. Select_All_Item;
+   subtype Edit_Item is Item range Undo_Item .. Replace_Item;
    subtype Format_Item is Item range Bold_Item .. Highlight_Item;
    subtype Style_Item is Item range Paragraph_Item .. H6_Item;
    subtype List_Item is Item range Bullets_Item .. Outdent_Item;
@@ -714,6 +720,7 @@ procedure Scriptor.Main is
           when Quit_Item => "Quit",
           when Undo_Item => "Undo", when Redo_Item => "Redo", when Cut_Item => "Cut", when Copy_Item => "Copy",
           when Paste_Item => "Paste", when Select_All_Item => "Select all",
+          when Find_Item => "Find…", when Replace_Item => "Replace…",
           when Bold_Item => "Bold", when Italic_Item => "Italic",
           when Underline_Item => "Underline", when Strike_Item => "Strike", when Highlight_Item => "Highlight",
           when Style_Item => Style_Name (Level_Of (I)),
@@ -728,6 +735,7 @@ procedure Scriptor.Main is
           when Indent_Item => "Tab", when Outdent_Item => "Shift+Tab",
           when Undo_Item => "Ctrl+Z", when Redo_Item => "Ctrl+Y", when Cut_Item => "Ctrl+X",
           when Copy_Item => "Ctrl+C", when Paste_Item => "Ctrl+V", when Select_All_Item => "Ctrl+A",
+          when Find_Item => "Ctrl+F", when Replace_Item => "Ctrl+H",
           when Bold_Item => "Ctrl+B", when Italic_Item => "Ctrl+I", when Underline_Item => "Ctrl+U",
           when others => "");
 
@@ -740,7 +748,7 @@ procedure Scriptor.Main is
           when Undo_Item => Has_Document and then Can_Undo (B),
           when Redo_Item => Has_Document and then Can_Redo (B),
           when Cut_Item | Copy_Item => Has_Document and then Has_Selection (B),
-          when Paste_Item | Select_All_Item | Format_Item => Has_Document,
+          when Paste_Item | Select_All_Item | Find_Item | Replace_Item | Format_Item => Has_Document,
           when Style_Item | Bullets_Item | Numbers_Item | No_List_Item => Has_Document,
           when others => True);
 
@@ -1099,6 +1107,41 @@ procedure Scriptor.Main is
       end if;
    end Quit;
 
+   --  Find, or Find and replace: the bar asks what to look for; a
+   --  selection on one line is the first guess.
+   procedure Ask_Find (Replace : Boolean) is
+      S : constant String := Selected (B);
+   begin
+      if S'Length in 1 .. 200 and then (for all C of S => C /= ASCII.LF and then C /= ASCII.CR) then
+         Looked_For := (others => <>);
+         Fenestra.Widgets.Insert (Looked_For, S);
+      end if;
+      Address_For := Find_Text;
+      Replacing := Replace;
+      In_Replace := False;
+      Menu_Open := False;
+      Prompt_Note := Null_Unbounded_String;
+   end Ask_Find;
+
+   --  What the find bar says: which match this is, of how many.
+   function Find_Says return String is
+      Pattern : constant String := To_String (Looked_For.Value);
+      Total   : constant Natural := (if Pattern = "" then 0 else Count_Matches (B, Pattern));
+      This    : constant Natural := (if Total = 0 then 0 else Match_Number (B, Pattern));
+      Keys    : constant String :=
+        (if Replacing and then In_Replace then "Enter: replace   Ctrl+Enter: replace all   Tab: find   Esc: done"
+         elsif Replacing then "Enter: next   Shift+Enter: back   Tab: replace with   Esc: done"
+         else "Enter: next   Shift+Enter: back   Ctrl+H: replace   Esc: done");
+      Count   : constant String :=
+        (if Pattern = "" then ""
+         elsif Total = 0 then "Not found   "
+         elsif This > 0
+         then Ada.Strings.Fixed.Trim (Natural'Image (This), Ada.Strings.Left) & " of" & Natural'Image (Total) & "   "
+         else Ada.Strings.Fixed.Trim (Natural'Image (Total), Ada.Strings.Left) & " found   ");
+   begin
+      return (if Length (Prompt_Note) > 0 then To_String (Prompt_Note) & "   " else "") & Count & Keys;
+   end Find_Says;
+
    procedure Choose_Item (I : Item; Leave : in out Boolean) is
    begin
       Menu_Open := False;
@@ -1124,6 +1167,8 @@ procedure Scriptor.Main is
                when Copy_Item => Set_Clipboard (Selected (B));
                when Paste_Item => Insert (B, Clipboard);
                when Select_All_Item => Select_All (B);
+               when Find_Item => Ask_Find (Replace => False);
+               when Replace_Item => Ask_Find (Replace => True);
             end case;
             In_Files := False;
             Edited;
@@ -1449,6 +1494,27 @@ procedure Scriptor.Main is
       if Menu_Open then
          Draw_Menu (Look.all);
       end if;
+      if Address_For = Find_Text then
+         declare
+            Ask  : constant String := (if Replacing then "REPLACE" else "FIND");
+            Row  : constant Rect := (0, All_Of.Height - Bars, All_Of.Width, Bars);
+            Lead : constant Natural := Look.Bold.Width ("REPLACE") + 3 * G;
+            Says : constant String := Find_Says;
+            Room : constant Integer := All_Of.Width - Look.Regular.Width (Says) - 5 * G - Lead;
+            Each : constant Natural :=
+              Natural'Max (1, (if Replacing then Integer'Max (All_Of.Width / 6, Room / 2)
+                               else Integer'Max (All_Of.Width / 4, Integer'Min (All_Of.Width / 2, Room))));
+         begin
+            Bar (Look.all, C, Row, Ask, Says);
+            Field (Look.all, C, (Lead, Row.Y + 2, Each, Bars - 4), Looked_For,
+                   Focused => not (Replacing and then In_Replace), Hint => "what to find");
+            if Replacing then
+               Field (Look.all, C, (Lead + Each + G, Row.Y + 2, Each, Bars - 4), Put_Instead,
+                      Focused => In_Replace, Hint => "what to put in its place");
+            end if;
+         end;
+         return;
+      end if;
       if Address_For /= No_Address then
          declare
             Ask   : constant String :=
@@ -1587,6 +1653,96 @@ procedure Scriptor.Main is
          end if;
       end if;
    end Forget_Question;
+
+   --  A key while the find bar is open.
+   procedure Find_Event (E : Event) is
+      Second  : constant Boolean := Replacing and then In_Replace;   --  the keys go to Put_Instead
+      Found   : Boolean;
+      Changed : Boolean := False;   --  what is looked for: look again from the selection's start
+
+      --  An editing key in field F.
+      procedure Edit (F : in out Fenestra.Widgets.Text_Input) is
+      begin
+         if E.Kind = Typed then
+            Fenestra.Widgets.Insert (F, To_String (E.Text));
+            Changed := True;
+         elsif E.Kind /= Key_Press then
+            null;
+         elsif E.Ctrl and then E.Letter = 'v' then
+            Fenestra.Widgets.Insert (F, Clipboard);
+            Changed := True;
+         else
+            case E.Pressed is
+               when Backspace =>
+                  Fenestra.Widgets.Backspace (F);
+                  Changed := True;
+               when Delete =>
+                  Fenestra.Widgets.Delete (F);
+                  Changed := True;
+               when Left => Fenestra.Widgets.Move_Left (F);
+               when Right => Fenestra.Widgets.Move_Right (F);
+               when Home => Fenestra.Widgets.Home (F);
+               when End_Key => Fenestra.Widgets.End_Of_Line (F);
+               when others => null;
+            end case;
+         end if;
+      end Edit;
+   begin
+      Prompt_Note := Null_Unbounded_String;
+      if E.Kind = Typed and then Second then
+         Edit (Put_Instead);
+         Changed := False;   --  what replaces does not move the search
+      elsif E.Kind = Typed then
+         Edit (Looked_For);
+      elsif E.Kind /= Key_Press then
+         null;
+      elsif E.Ctrl and then E.Letter = 's' then
+         Save;   --  the bar stays open
+      elsif E.Ctrl and then E.Letter = 'h' then
+         Replacing := True;
+         In_Replace := True;
+      elsif E.Ctrl and then E.Letter = 'f' then
+         Replacing := False;
+         In_Replace := False;
+      elsif E.Kind = Key_Press and then E.Pressed = Escape then
+         Address_For := No_Address;
+      elsif E.Kind = Key_Press and then E.Pressed = Tab then
+         if Replacing then
+            In_Replace := not In_Replace;
+         end if;
+      elsif E.Kind = Key_Press and then E.Pressed = Enter then
+         declare
+            Pattern : constant String := To_String (Looked_For.Value);
+            By      : constant String := To_String (Put_Instead.Value);
+            N       : Natural;
+         begin
+            if Pattern = "" then
+               null;
+            elsif Second and then E.Ctrl then
+               Replace_All (B, Pattern, By, N);
+               Prompt_Note := To_Unbounded_String
+                 ((if N = 0 then "Nothing replaced" elsif N = 1 then "Replaced 1"
+                   else "Replaced" & Natural'Image (N)));
+               Edited;
+            elsif Second then
+               Replace_Found (B, Pattern, By, Found);
+               Edited;
+            else
+               Find_Next (B, Pattern, E.Shift, Found);
+               Edited;
+            end if;
+         end;
+      elsif Second then
+         Edit (Put_Instead);
+         Changed := False;   --  what replaces does not move the search
+      else
+         Edit (Looked_For);
+      end if;
+      if Changed and then Length (Looked_For.Value) > 0 then
+         Find (B, To_String (Looked_For.Value), Selection_First (B), False, Found);
+         Edited;
+      end if;
+   end Find_Event;
 
    --  A key while the address line is open (a link, a picture or a new
    --  file's name): edited there, and Enter does what it was opened for.
@@ -1864,6 +2020,8 @@ procedure Scriptor.Main is
                when 'i' => Toggle_Inline (B, Emphasis);
                when 'e' => Toggle_Inline (B, Code);
                when 'k' => Act (Link_Button);
+               when 'f' => Ask_Find (Replace => False);
+               when 'h' => Ask_Find (Replace => True);
                when 'u' => Toggle_Tag (B, Underline);
                when others =>
                   case E.Pressed is
@@ -1942,7 +2100,10 @@ procedure Scriptor.Main is
          return;
       end if;
       Forget_Question (E);
-      if Address_For /= No_Address and then E.Kind in Key_Press | Typed then
+      if Address_For = Find_Text and then E.Kind in Key_Press | Typed then
+         Find_Event (E);
+         return;
+      elsif Address_For /= No_Address and then E.Kind in Key_Press | Typed then
          Address_Event (E);
          return;
       end if;

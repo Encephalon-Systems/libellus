@@ -2,6 +2,8 @@
 --  gprbuild -P scriptor/tests/random/random_edits.gpr && bin/test_random_edits [SEED] [EPISODES]
 with "../../../libellus.gpr";
 with "../../../../tabula/tabula.gpr";
+with "../../../../pictura/pictura.gpr";
+with "../../../../nuntius/nuntius.gpr";
 
 project Random_Edits is
    for Source_Dirs use (".", "../../src", "../../../lector/src");
@@ -12,6 +14,9 @@ project Random_Edits is
    for Main use ("test_random_edits.adb");
    package Compiler is
       for Default_Switches ("Ada") use ("-gnat2022", "-gnata", "-gnatwa", "-gnaty3abcefhiklmnprtM120", "-g", "-O1");
+      --  GNAT 16.1 crashes compiling Pictura.TIFF's instance here with -gnata
+      --  (decl.cc:489); this one file is built as Scriptor builds it.
+      for Switches ("lector-pictures.adb") use ("-gnat2022", "-gnatwa", "-gnaty3abcefhiklmnprtM120", "-g", "-O1");
    end Compiler;
    package Binder is
       for Default_Switches ("Ada") use ("-Es");

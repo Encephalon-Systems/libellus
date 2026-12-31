@@ -395,6 +395,151 @@ package body Scriptor.Buffers with SPARK_Mode is
       end if;
    end Redo;
 
+   --------------------------------------------------------------- finding
+
+   function Folded (C : Character) return Character
+   is (if C in 'A' .. 'Z' then Character'Val (Character'Pos (C) + 32) else C);
+
+   --  Does Pattern match bytes P + 1 .. P + Pattern'Length, ending between characters?
+   function Matches_At (B : Buffer; Pattern : String; P : Natural) return Boolean is
+   begin
+      if Pattern'Length = 0 or else Is_Continuation (Pattern (Pattern'First))
+        or else P > Length (B) or else Pattern'Length > Length (B) - P
+      then
+         return False;
+      end if;
+      for K in 0 .. Pattern'Length - 1 loop
+         if Folded (Element (B.Data, P + 1 + K)) /= Folded (Pattern (Pattern'First + K)) then
+            return False;
+         end if;
+      end loop;
+      return P + Pattern'Length = Length (B) or else not Is_Continuation (Element (B.Data, P + Pattern'Length + 1));
+   end Matches_At;
+
+   --  The matches, in order from the start, each after the one before it
+   --  ends: what is counted, found and replaced. What Scan finds about
+   --  Position: the first match starting at or after it, the last
+   --  starting before it, the first and last of all (-1 for none), how
+   --  many there are, how many start before Position, and whether one
+   --  starts exactly there.
+   type Scan_Result is record
+      At_Or_After, Before_It, First, Last : Integer := -1;
+      Total, Earlier : Natural := 0;
+      Starts_There : Boolean := False;
+   end record;
+
+   function Scan (B : Buffer; Pattern : String; Position : Natural) return Scan_Result is
+      R : Scan_Result;
+      P : Natural := 0;
+   begin
+      if Pattern'Length = 0 then
+         return R;
+      end if;
+      while P <= Length (B) and then Pattern'Length <= Length (B) - P loop
+         if Matches_At (B, Pattern, P) then
+            R.Total := R.Total + 1;
+            if R.First < 0 then
+               R.First := P;
+            end if;
+            R.Last := P;
+            if P < Position then
+               R.Earlier := R.Earlier + 1;
+               R.Before_It := P;
+            elsif R.At_Or_After < 0 then
+               R.At_Or_After := P;
+            end if;
+            if P = Position then
+               R.Starts_There := True;
+            end if;
+            P := P + Pattern'Length;
+         else
+            P := P + 1;
+         end if;
+      end loop;
+      return R;
+   end Scan;
+
+   procedure Find (B : in out Buffer; Pattern : String; From : Natural; Backward : Boolean; Found : out Boolean) is
+      R    : constant Scan_Result := Scan (B, Pattern, From);
+      At_P : Integer;
+   begin
+      Found := False;
+      if Backward then
+         At_P := (if R.Before_It >= 0 then R.Before_It else R.Last);
+      else
+         At_P := (if R.At_Or_After >= 0 then R.At_Or_After else R.First);
+      end if;
+      if At_P >= 0 then
+         B.Anchor := At_P;
+         B.Cursor := At_P + Pattern'Length;
+         B.Has_Goal := False;
+         B.Last_Change := None;
+         Found := True;
+      end if;
+   end Find;
+
+   --  Is the selection one of the matches?
+   function Selection_Matches (B : Buffer; Pattern : String) return Boolean
+   is (Has_Selection (B) and then Selection_Last (B) - Selection_First (B) = Pattern'Length
+       and then Matches_At (B, Pattern, Selection_First (B))
+       and then Scan (B, Pattern, Selection_First (B)).Starts_There);
+
+   procedure Find_Next (B : in out Buffer; Pattern : String; Backward : Boolean; Found : out Boolean) is
+   begin
+      if Backward then
+         Find (B, Pattern, Selection_First (B), True, Found);
+      else
+         Find (B, Pattern, (if Selection_Matches (B, Pattern) then Selection_Last (B) else Selection_First (B)),
+               False, Found);
+      end if;
+   end Find_Next;
+
+   function Count_Matches (B : Buffer; Pattern : String) return Natural is (Scan (B, Pattern, 0).Total);
+
+   function Match_Number (B : Buffer; Pattern : String) return Natural
+   is (if Selection_Matches (B, Pattern) then Scan (B, Pattern, Selection_First (B)).Earlier + 1 else 0);
+
+   procedure Replace_Found (B : in out Buffer; Pattern, By : String; Found : out Boolean) is
+   begin
+      if Selection_Matches (B, Pattern) then
+         Replace (B, Selection_First (B), Selection_Last (B), By, Other);
+         Find (B, Pattern, Cursor (B), False, Found);
+      else
+         Find_Next (B, Pattern, False, Found);
+      end if;
+   end Replace_Found;
+
+   procedure Replace_All (B : in out Buffer; Pattern, By : String; Count : out Natural) is
+      First : constant Integer := Scan (B, Pattern, 0).First;
+      Built : Unbounded_String;   --  the span from the first match to the last, replaced
+      P, Last : Natural;
+   begin
+      Count := 0;
+      if First < 0 then
+         return;
+      end if;
+      P := First;
+      Last := First;
+      while P <= Length (B) and then Pattern'Length <= Length (B) - P loop
+         if Matches_At (B, Pattern, P) then
+            Append (Built, By);
+            Count := Count + 1;
+            P := P + Pattern'Length;
+            Last := P;
+         else
+            Append (Built, Element (B.Data, P + 1));
+            P := P + 1;
+         end if;
+      end loop;
+      --  Built ran on past the last match: only up to it is replaced.
+      declare
+         Span : constant String := To_String (Built);
+         Keep : constant Natural := Span'Length - (P - Last);
+      begin
+         Replace (B, First, Last, Span (Span'First .. Span'First + Keep - 1), Other);
+      end;
+   end Replace_All;
+
    ------------------------------------------------------------ formatting
 
    function Is_Space (C : Character) return Boolean is (C = ' ' or else C = ASCII.HT);

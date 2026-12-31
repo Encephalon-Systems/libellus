@@ -474,6 +474,73 @@ begin
    Insert_Link (B, "x");
    Check ("line ends at a selection's start stay outside", Text (B) = "a" & LF & LF & "[Read](x) ");
 
+   --  Finding and replacing.
+   declare
+      Found : Boolean;
+      N     : Natural;
+      E_Acute : constant String := Character'Val (16#C3#) & Character'Val (16#A9#);   --  é
+   begin
+      Load (B, "The cat sat. THE end, the" & LF & "theme.");
+      Find (B, "the", 0, False, Found);
+      Check ("find: the first, either case", Found and then Selection_First (B) = 0 and then Selection_Last (B) = 3);
+      Check ("find: four in all", Count_Matches (B, "the") = 4 and then Match_Number (B, "the") = 1);
+      Find_Next (B, "the", False, Found);
+      Check ("find next", Found and then Selection_First (B) = 13 and then Match_Number (B, "the") = 2);
+      Find_Next (B, "the", False, Found);
+      Find_Next (B, "the", False, Found);
+      Check ("find next: across a line", Found and then Selection_First (B) = 26);
+      Find_Next (B, "the", False, Found);
+      Check ("find next: round to the start", Found and then Selection_First (B) = 0);
+      Find_Next (B, "the", True, Found);
+      Check ("find back: round to the end", Found and then Selection_First (B) = 26);
+      Find_Next (B, "the", True, Found);
+      Check ("find back", Found and then Selection_First (B) = 22);
+      Find (B, "dog", 0, False, Found);
+      Check ("not found: the selection stays", not Found and then Selection_First (B) = 22
+             and then Count_Matches (B, "dog") = 0);
+      Find (B, "", 0, False, Found);
+      Check ("an empty pattern is not found", not Found and then Count_Matches (B, "") = 0);
+      Check ("finding changes nothing", not Modified (B) and then not Can_Undo (B));
+
+      Load (B, "caf" & E_Acute & " cafe");
+      Check ("a match does not end inside a character",
+             Count_Matches (B, "caf") = 2 and then Count_Matches (B, "caf" & Character'Val (16#C3#)) = 0);
+      Check ("a pattern starting inside a character is never found",
+             Count_Matches (B, [1 => Character'Val (16#A9#)]) = 0);
+      Check ("accents match only themselves", Count_Matches (B, "CAF" & E_Acute) = 1);
+
+      Load (B, "a a a");
+      Find (B, "a", 0, False, Found);
+      Replace_Found (B, "a", "bb", Found);
+      Check ("replace: this one, then the next is found",
+             Text (B) = "bb a a" and then Found and then Selection_First (B) = 3);
+      Replace_Found (B, "a", "bb", Found);
+      Replace_Found (B, "a", "bb", Found);
+      Check ("replace: each in turn", Text (B) = "bb bb bb" and then not Found);
+      Undo (B);
+      Check ("replace: one step each", Text (B) = "bb bb a");
+
+      Load (B, "one two one two one");
+      Replace_All (B, "ONE", "1", N);
+      Check ("replace all", Text (B) = "1 two 1 two 1" and then N = 3);
+      Undo (B);
+      Check ("replace all: one step", Text (B) = "one two one two one" and then not Modified (B));
+      Redo (B);
+      Check ("replace all: redone", Text (B) = "1 two 1 two 1");
+      Load (B, "aaa");
+      Replace_All (B, "aa", "a", N);
+      Check ("replace all: never inside what it put in", Text (B) = "aa" and then N = 1);
+      Load (B, "x yy");
+      Replace_All (B, "y", "", N);
+      Check ("replace all: with nothing", Text (B) = "x " and then N = 2);
+      Load (B, "abc");
+      Replace_All (B, "z", "q", N);
+      Check ("replace all: none, nothing to undo", N = 0 and then not Can_Undo (B));
+      Load (B, "ab ab tail");
+      Replace_All (B, "ab", "xyz", N);
+      Check ("replace all: the rest kept", Text (B) = "xyz xyz tail");
+   end;
+
    Put_Line ("buffer checks passed:" & Passed'Image & " of" & Natural'Image (Passed + Failed));
    if Failed > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
