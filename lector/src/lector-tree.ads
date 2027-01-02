@@ -3,6 +3,7 @@
 --  closes it again; a folder is read only when it is opened. Hidden
 --  entries (a name that begins with '.') are left out.
 with Ada.Containers.Indefinite_Vectors;
+with Ada.Strings.Unbounded; use Ada.Strings.Unbounded;
 with Fenestra.Geometry;    use Fenestra.Geometry;
 with Tabula.Canvases;      use Tabula.Canvases;
 with Tabula.Widgets;       use Tabula.Widgets;
@@ -17,9 +18,15 @@ package Lector.Tree is
       Open  : Boolean := False;       --  a folder's: its entries follow
       Empty : Boolean := False;       --  a folder found to hold nothing to show
       Path  : String (1 .. Length);   --  in full
+      Title : Unbounded_String;       --  what is shown: the title, else the name
    end record;
 
    package Row_Vectors is new Ada.Containers.Indefinite_Vectors (Positive, Row);
+
+   --  What a document or folder is called, for showing: a Markdown file's
+   --  first heading; a folder's metadata.md Title (a .mdeb book or part);
+   --  else its name.
+   function Title_Of (Path : String) return String;
 
    --  At most this many entries of one folder are listed: a folder of a
    --  million files would otherwise hold the window up.

@@ -117,6 +117,8 @@ procedure Lector.Main is
 
    --  Read a document and show it from its top. When it cannot be read,
    --  the one shown stays, and the status bar says why.
+   Title_Shown : Unbounded_String;   --  the document's title, for the title bar
+
    procedure Open_Document (Name : String) is
    begin
       Read_Into (Name);
@@ -135,6 +137,7 @@ procedure Lector.Main is
          Libellus.Inlines.Read (S, D.all, Text.all);
       end;
       Path := To_Unbounded_String (Ada.Directories.Full_Name (Name));
+      Title_Shown := To_Unbounded_String (Lector.Tree.Title_Of (To_String (Path)));
       Set_Folder (P, Ada.Directories.Containing_Directory (To_String (Path)) & "/");
       Lector.Pictures.Forget_Web;
       Web_Answered := False;
@@ -162,6 +165,11 @@ procedure Lector.Main is
 
    --  Open the files' row I: a document is shown, a folder opened or
    --  closed, and the row to go up lists the folder above.
+   function Is_Book (Folder : String) return Boolean is
+     (Ada.Directories.Exists (Folder & "/metadata.md")
+      and then Ada.Directories.Exists (Folder & "/book")
+      and then Ada.Directories."=" (Ada.Directories.Kind (Folder & "/book"), Ada.Directories.Directory));
+
    procedure Choose (I : Positive) is
       R : constant Lector.Tree.Row := Files.Rows (I);
    begin
@@ -171,6 +179,12 @@ procedure Lector.Main is
          when Lector.Tree.Folder_Row =>
             Lector.Tree.Toggle (Files, I);
             Files.Cursor := I;
+            --  A .mdeb book (metadata.md and book/ in it): its contents
+            --  (else its front matter) shown as it opens.
+            if not R.Open and then Is_Book (R.Path) then
+               Open_Document (R.Path & (if Ada.Directories.Exists (R.Path & "/contents.md")
+                                        then "/contents.md" else "/metadata.md"));
+            end if;
          when Lector.Tree.File_Row =>
             Open_Document (R.Path);
             Files.Cursor := I;
@@ -178,7 +192,7 @@ procedure Lector.Main is
    end Choose;
 
    function Shown_Name return String
-   is (if Length (Path) = 0 then "" else Ada.Directories.Simple_Name (To_String (Path)));
+   is (if Length (Path) = 0 then "" else To_String (Title_Shown));
 
    function Web_Question return String is
       N : constant Natural := Lector.Pictures.Web_Asked;

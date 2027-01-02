@@ -1,5 +1,7 @@
 with Ada.Characters.Handling; use Ada.Characters.Handling;
 with Ada.Directories;         use Ada.Directories;
+with Ada.Strings.Fixed;
+with Ada.Text_IO;
 with Tabula.Texts;
 
 package body Lector.Tree is
@@ -33,6 +35,80 @@ package body Lector.Tree is
 
    package Sorting is new Row_Vectors.Generic_Sorting (Before);
 
+   function Title_Of (Path : String) return String is
+      use Ada.Strings.Fixed;
+      F : Ada.Text_IO.File_Type;
+
+      --  The first heading in File's first lines (# to ######), or the
+      --  value of a "| Title | ... |" row when Table; "" when none.
+      function First_In (File : String; Table : Boolean) return String is
+      begin
+         if not Exists (File) or else Kind (File) /= Ordinary_File then
+            return "";
+         end if;
+         Ada.Text_IO.Open (F, Ada.Text_IO.In_File, File);
+         for N in 1 .. 60 loop
+            exit when Ada.Text_IO.End_Of_File (F);
+            declare
+               L : constant String := Trim (Ada.Text_IO.Get_Line (F), Ada.Strings.Both);
+               K : Natural := L'First;
+            begin
+               if Table then
+                  if L'Length > 2 and then L (L'First) = '|' then
+                     declare
+                        B2 : constant Natural := Index (L (L'First + 1 .. L'Last), "|");
+                        B3 : constant Natural := (if B2 > 0 then Index (L (B2 + 1 .. L'Last), "|") else 0);
+                     begin
+                        if B2 > 0 and then To_Lower (Trim (L (L'First + 1 .. B2 - 1), Ada.Strings.Both)) = "title"
+                        then
+                           Ada.Text_IO.Close (F);
+                           return Trim (L (B2 + 1 .. (if B3 > 0 then B3 - 1 else L'Last)), Ada.Strings.Both);
+                        end if;
+                     end;
+                  end if;
+               else
+                  while K <= L'Last and then L (K) = '#' loop
+                     K := K + 1;
+                  end loop;
+                  if K > L'First and then K - L'First <= 6 and then K < L'Last and then L (K) = ' ' then
+                     declare
+                        T : constant String := Trim (L (K + 1 .. L'Last), Ada.Strings.Both);
+                     begin
+                        if T /= "" then
+                           Ada.Text_IO.Close (F);
+                           return T;
+                        end if;
+                     end;
+                  end if;
+               end if;
+            end;
+         end loop;
+         Ada.Text_IO.Close (F);
+         return "";
+      exception
+         when others =>
+            if Ada.Text_IO.Is_Open (F) then
+               Ada.Text_IO.Close (F);
+            end if;
+            return "";
+      end First_In;
+   begin
+      if Exists (Path) and then Kind (Path) = Directory then
+         declare
+            T : constant String := First_In (Path & "/metadata.md", Table => True);
+         begin
+            return (if T /= "" then T else Simple_Name (Path));
+         end;
+      end if;
+      declare
+         T : constant String := First_In (Path, Table => False);
+      begin
+         return (if T /= "" then T else Simple_Name (Path));
+      end;
+   exception
+      when others => return Path;
+   end Title_Of;
+
    --  The entries of Folder, Depth deep, sorted.
    function Entries (Folder : String; Depth : Natural) return Row_Vectors.Vector is
       Result : Row_Vectors.Vector;
@@ -48,9 +124,11 @@ package body Lector.Tree is
          begin
             if Name'Length > 0 and then Name (Name'First) /= '.' then
                if Kind (E) = Directory then
-                  Result.Append (Row'(Full'Length, Folder_Row, Depth, False, False, Full));
+                  Result.Append (Row'(Full'Length, Folder_Row, Depth, False, False, Full,
+                                      To_Unbounded_String (Title_Of (Full))));
                elsif Is_Markdown (Name) then
-                  Result.Append (Row'(Full'Length, File_Row, Depth, False, False, Full));
+                  Result.Append (Row'(Full'Length, File_Row, Depth, False, False, Full,
+                                      To_Unbounded_String (Title_Of (Full))));
                end if;
             end if;
          end;
@@ -141,10 +219,10 @@ package body Lector.Tree is
          when Use_Error => Up := False;   --  the root has none
       end;
       F.Folder.Clear;
-      F.Folder.Append (Row'(Full'Length, Folder_Row, 0, True, False, Full));
+      F.Folder.Append (Row'(Full'Length, Folder_Row, 0, True, False, Full, To_Unbounded_String (Title_Of (Full))));
       F.Rows := Entries (Full, 0);
       if Up then
-         F.Rows.Prepend (Row'(Full'Length, Parent_Row, 0, False, False, Full));
+         F.Rows.Prepend (Row'(Full'Length, Parent_Row, 0, False, False, Full, Null_Unbounded_String));
       end if;
       F.Cursor := (if F.Rows.Is_Empty then 0 else 1);
       F.Top := 1;
@@ -237,8 +315,8 @@ package body Lector.Tree is
                Name  : constant String :=
                  (case R.Kind is
                      when Parent_Row => ".. (up a folder)",
-                     when Folder_Row => Simple_Name (R.Path) & (if R.Open and then R.Empty then "  (empty)" else ""),
-                     when File_Row   => Simple_Name (R.Path));
+                     when Folder_Row => To_String (R.Title) & (if R.Open and then R.Empty then "  (empty)" else ""),
+                     when File_Row   => To_String (R.Title));
             begin
                if Mine then
                   C.Fill (Line, (if Focused then S.Look.Bar else S.Look.Ground));

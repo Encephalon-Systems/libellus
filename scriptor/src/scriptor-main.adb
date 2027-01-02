@@ -61,6 +61,8 @@ with Lector.Pictures;
 with Lector.Tree;
 use type Lector.Tree.Row_Kind;
 with Scriptor.Buffers;      use Scriptor.Buffers;
+with Scriptor.Books;
+use type Scriptor.Books.Entry_Kind;
 
 procedure Scriptor.Main is
 
@@ -167,6 +169,18 @@ procedure Scriptor.Main is
    Replacing   : Boolean := False;   --  the second field is shown
    In_Replace  : Boolean := False;   --  the keys go to it
 
+   --  A .mdeb book, when the document is one of its chapters: the side
+   --  panel shows its contents (Ctrl+T: the files instead), and the
+   --  reading mode turns its pages a sheet at a time, chapter after chapter.
+   Title_Shown   : Unbounded_String;   --  the document's title, for the title bar
+   Bk            : Scriptor.Books.Book;
+   Show_Contents : Boolean := False;
+   Reading       : Boolean := False;   --  pages turned, nothing typed, no cursor
+   Reading_Sheet : Natural := 0;       --  the sheet read, from 0
+   Want_Sheet    : Integer := -1;      --  once laid out, go to this sheet; -2 the last
+   Sheet_Step    : Natural := 0;       --  from one sheet's top to the next's, in pixels
+   Sheet_Count   : Positive := 1;
+
    Top_Line   : Positive := 1;     --  the first line shown
    Left_Px    : Natural := 0;      --  the text scrolled to the left, in pixels
    Rows_Shown : Positive := 1;
@@ -182,7 +196,7 @@ procedure Scriptor.Main is
      (File_Button, Edit_Button, Markdown_Button,
       Style_Button, Format_Button, Code_Button,
       Lists_Button, Quote_Button, Code_Block_Button, Link_Button, Picture_Button,
-      Rule_Button);
+      Rule_Button, Read_Button);
    subtype Menu_Button is Action
    with Static_Predicate => Menu_Button in File_Button | Edit_Button | Style_Button | Format_Button | Lists_Button;
 
@@ -195,11 +209,11 @@ procedure Scriptor.Main is
           when Format_Button => "Format",
           when Lists_Button => "Lists", when Quote_Button => "Quote",
           when Code_Block_Button => "Code block", when Link_Button => "Link",
-          when Picture_Button => "Picture", when Rule_Button => "Line");
+          when Picture_Button => "Picture", when Rule_Button => "Line", when Read_Button => "Read");
 
    --  A wider gap after these: the toolbar's groups.
    Ends_Group : constant array (Action) of Boolean :=
-     [Markdown_Button | Style_Button | Code_Button | Code_Block_Button => True,
+     [Markdown_Button | Style_Button | Code_Button | Code_Block_Button | Rule_Button => True,
       others => False];
 
    --  The menus' items.
@@ -299,6 +313,26 @@ procedure Scriptor.Main is
       return (if From <= Why'Last then ": " & Why (From .. Why'Last) else "");
    end Reason;
 
+   --  The book a document is a chapter of, opened when it is another's;
+   --  the contents' cursor put on the chapter.
+   procedure Sync_Book (Full : String) is
+      Root : constant String := Scriptor.Books.Root_Of (Full);
+   begin
+      if Root /= "" and then (not Scriptor.Books.Is_Open (Bk) or else To_String (Bk.Root) /= Root) then
+         Scriptor.Books.Open (Bk, Root);
+         Show_Contents := True;
+      end if;
+      if Scriptor.Books.Is_Open (Bk) then
+         declare
+            K : constant Natural := Scriptor.Books.Chapter_Index (Bk, Full);
+         begin
+            if K > 0 then
+               Bk.Cursor := K;
+            end if;
+         end;
+      end if;
+   end Sync_Book;
+
    procedure Open_Document (Name : String) is
       Full : constant String := Ada.Directories.Full_Name (Name);
    begin
@@ -316,6 +350,7 @@ procedure Scriptor.Main is
          Note_Is := To_Unbounded_String ("A new document: Ctrl+S makes it");
       end if;
       Path := To_Unbounded_String (Full);
+      Title_Shown := To_Unbounded_String (Lector.Tree.Title_Of (Full));
       Set_Folder (P, Ada.Directories.Containing_Directory (Full) & "/");
       Lector.Pictures.Forget_Web;
       Web_Answered := False;
@@ -327,6 +362,8 @@ procedure Scriptor.Main is
       In_Files := False;
       Kept_Version := Version (B);
       Seen_Version := Version (B);
+      Reading_Sheet := 0;
+      Sync_Book (Full);
       --  Work kept from before, not saved: offered back, when it differs.
       if Scriptor.Recovery.Has (Full) then
          Recovered := To_Unbounded_String (Scriptor.Recovery.Kept (Full));
@@ -390,6 +427,7 @@ procedure Scriptor.Main is
       Save_To (Name, Ok);
       if Ok then
          Note_Is := To_Unbounded_String ("Saved " & Ada.Directories.Simple_Name (Name));
+         Title_Shown := To_Unbounded_String (Lector.Tree.Title_Of (Name));   --  its heading may have changed
          Lector.Tree.Load (Files, Lector.Tree.Folder_Of (Files));
          Lector.Tree.Reveal (Files, Name);
       end if;
@@ -601,6 +639,124 @@ procedure Scriptor.Main is
       end if;
    end Edited;
 
+   ---------------------------------------------------------- reading
+
+   --  The sheet in view: the one read, or the one the page is scrolled to.
+   function Current_Sheet return Natural
+   is (if Reading then Reading_Sheet else Scroll / Positive'Max (1, Sheet_Step));
+
+   --  The place is kept whenever it changes, so it is there however
+   --  Scriptor is closed.
+   procedure Keep_Place is
+   begin
+      if Scriptor.Books.Is_Open (Bk) and then Length (Path) > 0 then
+         Scriptor.Books.Remember (Bk, To_String (Path), Current_Sheet);
+      end if;
+   end Keep_Place;
+
+   procedure Set_Reading (On : Boolean) is
+   begin
+      if Length (Path) = 0 or else On = Reading then
+         return;
+      end if;
+      if On then
+         Reading_Sheet := Current_Sheet;
+         Menu_Open := False;
+         In_Files := False;
+      else
+         Follow := False;   --  the page stays where it was read
+      end if;
+      Reading := On;
+      Forget_Layout (P);   --  the Markdown beside the page is not shown while reading
+      Keep_Place;
+   end Set_Reading;
+
+   --  Open entry K of the book, at Sheet (-2 its last). Unsaved changes
+   --  stop it: they are saved first, or let go by closing.
+   procedure Open_Chapter (K : Positive; Sheet : Integer := 0) is
+   begin
+      if Modified (B) then
+         Note_Is := To_Unbounded_String ("This chapter has unsaved changes: Ctrl+S saves them first");
+         return;
+      end if;
+      Open_Document (To_String (Bk.Entries (K).Path));
+      Bk.Cursor := K;
+      Want_Sheet := Sheet;
+      Reading_Sheet := Natural'Max (0, Sheet);
+      Follow := False;
+      Keep_Place;
+   end Open_Chapter;
+
+   --  The next sheet, or the next chapter's first; the one before, or the
+   --  chapter before's last.
+   procedure Turn (Forward : Boolean) is
+      Here : constant Natural :=
+        (if Scriptor.Books.Is_Open (Bk) then Scriptor.Books.Chapter_Index (Bk, To_String (Path)) else 0);
+      Next : Natural;
+   begin
+      if Forward and then Reading_Sheet + 1 < Sheet_Count then
+         Reading_Sheet := Reading_Sheet + 1;
+      elsif not Forward and then Reading_Sheet > 0 then
+         Reading_Sheet := Reading_Sheet - 1;
+      elsif Here > 0 then
+         Next := Scriptor.Books.Step_Chapter (Bk, Here, (if Forward then 1 else -1));
+         if Next > 0 then
+            Open_Chapter (Next, (if Forward then 0 else -2));
+            return;
+         end if;
+         Note_Is := To_Unbounded_String (if Forward then "The end of the book" else "The beginning of the book");
+      else
+         Note_Is := To_Unbounded_String (if Forward then "The last page" else "The first page");
+      end if;
+      Keep_Place;
+   end Turn;
+
+   --  A chapter on or back (Ctrl+Page Down, Ctrl+Page Up).
+   procedure Step_Chapter (Forward : Boolean) is
+      Here : constant Natural :=
+        (if Scriptor.Books.Is_Open (Bk) then Scriptor.Books.Chapter_Index (Bk, To_String (Path)) else 0);
+      Next : constant Natural :=
+        (if Here > 0 then Scriptor.Books.Step_Chapter (Bk, Here, (if Forward then 1 else -1)) else 0);
+   begin
+      if Next > 0 then
+         Open_Chapter (Next);
+      end if;
+   end Step_Chapter;
+
+   --  Set or take away a bookmark where the reader is.
+   procedure Mark_Here is
+      Added : Boolean;
+   begin
+      if Scriptor.Books.Is_Open (Bk) and then Length (Path) > 0 then
+         Scriptor.Books.Toggle_Mark (Bk, To_String (Path), Current_Sheet, Added);
+         Note_Is := To_Unbounded_String
+           (if Added then "A bookmark at page" & Positive'Image (Current_Sheet + 1)
+            else "The bookmark is taken away");
+      end if;
+   end Mark_Here;
+
+   --  Row I of the contents: a chapter or bookmark opened, a heading passed.
+   procedure Choose_Contents (I : Positive) is
+      R : constant Scriptor.Books.Book_Entry := Scriptor.Books.Row (Bk, I);
+      K : constant Natural := Scriptor.Books.Chapter_Index (Bk, To_String (R.Path));
+   begin
+      Bk.Cursor := I;
+      if R.Kind = Scriptor.Books.Heading_Entry or else K = 0 then
+         return;
+      end if;
+      if To_String (R.Path) = To_String (Path) then
+         Reading_Sheet := R.Sheet;
+         Want_Sheet := R.Sheet;
+         Follow := False;
+         Keep_Place;
+         Bk.Cursor := I;
+      else
+         Open_Chapter (K, R.Sheet);
+         Bk.Cursor := I;
+      end if;
+      In_Files := False;
+   end Choose_Contents;
+
    --  Left and Right on the page: over what it does not show (marks such
    --  as ** and the line ends between paragraphs), to the next place
    --  the cursor is seen to move.
@@ -742,6 +898,7 @@ procedure Scriptor.Main is
          when Lists_Button =>
             On := (Menu_Open and then Menu = A) or else In_List (B, Bullets) or else In_List (B, Numbers);
          when Markdown_Button => On := Show_Markdown;
+         when Read_Button => On := Reading;
          when Code_Button => On := Inline_Mark (B, Code);
          when others => null;
       end case;
@@ -1089,6 +1246,7 @@ procedure Scriptor.Main is
             Scriptor.Recovery.Forget (To_String (Path));   --  the work is saved, elsewhere
             Copy_Kept := False;
             Path := To_Unbounded_String (Full);
+            Title_Shown := To_Unbounded_String (Lector.Tree.Title_Of (Full));
             Set_Folder (P, Folder & "/");
             Lector.Tree.Load (Files, Folder);
             Lector.Tree.Reveal (Files, Full);
@@ -1146,6 +1304,7 @@ procedure Scriptor.Main is
          if Modified (B) and then Length (Path) > 0 then
             Scriptor.Recovery.Forget (To_String (Path));   --  the changes let go, as asked
          end if;
+         Keep_Place;
          Leave := True;
       end if;
    end Quit;
@@ -1312,6 +1471,9 @@ procedure Scriptor.Main is
                Open_Menu (A);
             end if;
             return;
+         when Read_Button =>
+            Set_Reading (not Reading);
+            return;
          when Markdown_Button =>
             Show_Markdown := not Show_Markdown;
             On_Page := On_Page or else not Show_Markdown;
@@ -1366,12 +1528,16 @@ procedure Scriptor.Main is
       elsif Length (Path) = 0 then
          return (if Files.Rows.Is_Empty then "No Markdown files here: Ctrl+N makes one"
                  else "Choose a document on the left, or Ctrl+N for a new one");
+      elsif In_Files and then Show_Contents and then Scriptor.Books.Is_Open (Bk) then
+         return "Up, Down: choose   Enter: open   Tab: back to the page   Ctrl+T: the files";
       elsif In_Files then
          return "Up, Down: choose   Enter: open   Esc: back to the text";
+      elsif Reading then
+         return "Space, →: next page   ←: back   Tab: contents   Ctrl+D: bookmark   Esc: edit";
       elsif D /= null and then D.Result /= Parsed then
          return "Only the start of the document is shown";
       end if;
-      return "Select text, then a button above, to format it   Ctrl+O: the files   Esc: leave";
+      return "Select text, then a button above, to format it   Ctrl+O: the files   Ctrl+R: read   Esc: leave";
    end Note;
 
    --  Words as a reader counts them: runs of letters and digits, the
@@ -1457,7 +1623,7 @@ procedure Scriptor.Main is
         (if Show_Files and then All_Of.Width >= 60 * G
          then Natural'Max (14 * G, Natural'Min (All_Of.Width / 5, 22 * G)) else 0);
       Name   : constant String :=
-        (if Length (Path) = 0 then "" else Ada.Directories.Simple_Name (To_String (Path)));
+        (if Length (Path) = 0 then "" else To_String (Title_Shown));
       Top    : Natural;   --  where the panels start, under the toolbar
    begin
       C.Clear (Look.Look.Ground);
@@ -1478,7 +1644,14 @@ procedure Scriptor.Main is
          Inside    : Rect;
       begin
          Files_Area := (0, 0, 0, 0);
-         if Side > 0 then
+         if Side > 0 and then Show_Contents and then Scriptor.Books.Is_Open (Bk) then
+            Panel (Look.all, C, (Body_Area.X, Body_Area.Y, Side, Body_Area.Height),
+                   "CONTENTS: " & To_String (Bk.Title), Inside, Focused => In_Files);
+            if Valid (Inside) and then Inside.Width > 0 and then Inside.Height > 0 then
+               Scriptor.Books.Draw (Bk, Look.all, C, Inside, To_String (Path), In_Files);
+               Files_Area := Inside;
+            end if;
+         elsif Side > 0 then
             declare
                Where : constant String := Ada.Directories.Simple_Name (Lector.Tree.Folder_Of (Files));
             begin
@@ -1493,7 +1666,7 @@ procedure Scriptor.Main is
 
          --  The Markdown, when it is shown.
          Edit_Area := (0, 0, 0, 0);
-         if Show_Markdown then
+         if Show_Markdown and then not Reading then
             Panel (Look.all, C, (Rest_X, Body_Area.Y, Half, Body_Area.Height), "MARKDOWN", Inside,
                    Focused => not In_Files and then not On_Page and then Length (Path) > 0);
             if Valid (Inside) and then Inside.Width > 0 and then Inside.Height > 0 and then Length (Path) > 0 then
@@ -1506,12 +1679,12 @@ procedure Scriptor.Main is
          --  margin, as large as at 96 dots an inch, smaller when the panel
          --  is, on the panel as on a desk.
          declare
-            Page_X : constant Natural := (if Show_Markdown then Rest_X + Half + G else Rest_X);
+            Page_X : constant Natural := (if Show_Markdown and then not Reading then Rest_X + Half + G else Rest_X);
             Bar_W  : constant Positive := G;
             Area   : constant Rect :=
               (Page_X, Body_Area.Y, Body_Area.X + Body_Area.Width - Page_X - Bar_W - G / 2, Body_Area.Height);
          begin
-            Panel (Look.all, C, Area, "PAGE", Inside,
+            Panel (Look.all, C, Area, (if Reading then "READING" else "PAGE"), Inside,
                    Focused => On_Page and then not In_Files and then Length (Path) > 0);
             Page_Area := (0, 0, 0, 0);
             Desk_Area := (0, 0, 0, 0);
@@ -1539,6 +1712,22 @@ procedure Scriptor.Main is
                      Lay_Out (P, To_String (Source), D.all, Text.all, Page_Area.Width);
                   end if;
                   Page_Shown := Inside.Height;
+                  Sheet_Step := Step;
+                  Sheet_Count := Sheets (P);
+                  if Want_Sheet /= -1 then
+                     Reading_Sheet :=
+                       (if Want_Sheet = -2 then Sheet_Count - 1 else Natural'Min (Want_Sheet, Sheet_Count - 1));
+                     Scroll := Reading_Sheet * Step;
+                     Want_Sheet := -1;
+                     Follow := False;
+                  end if;
+                  if Reading then
+                     --  A sheet at a time, its top at the top.
+                     Follow := False;
+                     To_Caret := False;
+                     Reading_Sheet := Natural'Min (Reading_Sheet, Sheet_Count - 1);
+                     Scroll := Reading_Sheet * Step;
+                  end if;
                   if Follow then
                      --  As far down the page as the cursor is down the text.
                      Scroll := Natural
@@ -1561,7 +1750,9 @@ procedure Scriptor.Main is
                         end if;
                      end;
                   end if;
-                  Scroll := Natural'Min (Scroll, Natural'Max (0, Height (P) - Page_Shown));
+                  if not Reading then
+                     Scroll := Natural'Min (Scroll, Natural'Max (0, Height (P) - Page_Shown));
+                  end if;
                   --  The sheets, behind the text, each with a shadow.
                   C.Set_Clip (Intersection (Saved, Inside));
                   for K in 0 .. Sheets (P) - 1 loop
@@ -1584,7 +1775,7 @@ procedure Scriptor.Main is
                   C.Set_Clip (Saved);
                end;
                Draw_Editing (P, C, Page_Area, Scroll, Selection_First (B), Selection_Last (B), Cursor (B),
-                             Cursor_Shown => Blink_On and then On_Page and then not In_Files);
+                             Cursor_Shown => Blink_On and then On_Page and then not In_Files and then not Reading);
                Scrollbar (Look.all, C, (Area.X + Area.Width + G / 2, Body_Area.Y, Bar_W, Body_Area.Height),
                           Height (P), Page_Shown, Scroll);
             end if;
@@ -1649,6 +1840,12 @@ procedure Scriptor.Main is
       end if;
       Bar (Look.all, C, (0, All_Of.Height - Bars, All_Of.Width, Bars), Note,
            (if Length (Path) = 0 then ""
+            elsif Reading
+            then (if Scriptor.Books.Is_Open (Bk) and then Scriptor.Books.Chapter_Index (Bk, To_String (Path)) > 0
+                  then To_String (Bk.Entries (Scriptor.Books.Chapter_Index (Bk, To_String (Path))).Title) & "   "
+                  else "")
+                 & "Page" & Positive'Image (Reading_Sheet + 1) & " of" & Positive'Image (Sheet_Count)
+                 & (if Scriptor.Books.Is_Marked (Bk, To_String (Path), Reading_Sheet) then "   Bookmarked" else "")
             elsif Show_Markdown and then not On_Page
             then "Line" & Positive'Image (Line_Of (B, Cursor (B)))
                  & ", column" & Natural'Image (Column_Of (B, Cursor (B)) + 1)
@@ -1674,7 +1871,8 @@ procedure Scriptor.Main is
       Lector.Asking.Draw (Web_Box, Look (P).all, C, "PICTURES ON THE WEB", Web_Question, "Fetch pictures", "Not now");
       Lector.Asking.Draw
         (Recover_Box, Look (P).all, C, "UNSAVED WORK",
-         "Scriptor was closed before the last changes to " & Ada.Directories.Simple_Name (To_String (Path))
+         "Scriptor was closed before the last changes to "
+         & (if Length (Path) = 0 then "the document" else Ada.Directories.Simple_Name (To_String (Path)))
          & " were saved, and kept them. Restore them? They come back as one change, so Undo returns to the"
          & " saved document. Not now keeps them until this document is changed.",
          "Restore the changes", "Not now");
@@ -1691,6 +1889,12 @@ procedure Scriptor.Main is
          when Lector.Tree.Folder_Row =>
             Lector.Tree.Toggle (Files, I);
             Files.Cursor := I;
+            --  A .mdeb book: its contents.md (else its metadata) shown as it opens, and
+            --  the side panel becomes its contents (Ctrl+T: the files).
+            if not R.Open and then not Modified (B) and then Scriptor.Books.Root_Of (R.Path) = R.Path then
+               Open_Document (R.Path & (if Ada.Directories.Exists (R.Path & "/contents.md")
+                                        then "/contents.md" else "/metadata.md"));
+            end if;
          when Lector.Tree.File_Row =>
             Files.Cursor := I;
             if R.Path = To_String (Path) then
@@ -2015,7 +2219,20 @@ procedure Scriptor.Main is
             return;   --  done when the button is let go over it
          end if;
       end loop;
-      if Files_Area.Width > 0 and then Contains (Files_Area, E.X, E.Y) then
+      if Files_Area.Width > 0 and then Contains (Files_Area, E.X, E.Y)
+        and then Show_Contents and then Scriptor.Books.Is_Open (Bk)
+      then
+         In_Files := True;
+         declare
+            I : constant Natural := Scriptor.Books.Row_At (Bk, Look (P).all, Files_Area, E.X, E.Y);
+         begin
+            if I > 0 then
+               Choose_Contents (I);
+            end if;
+         end;
+      elsif Reading and then Desk_Area.Width > 0 and then Contains (Desk_Area, E.X, E.Y) then
+         In_Files := False;   --  a click on the page reads on; nothing moves
+      elsif Files_Area.Width > 0 and then Contains (Files_Area, E.X, E.Y) then
          In_Files := True;
          declare
             I : constant Natural := Lector.Tree.Row_At (Files, Look (P).all, Files_Area, E.X, E.Y);
@@ -2067,7 +2284,61 @@ procedure Scriptor.Main is
 
    --  A key pressed in the document: the menus' keys, moving and editing.
    procedure Key_Event (E : Event; Editing : Boolean; Leave : in out Boolean) is
+      Book_Open : constant Boolean := Scriptor.Books.Is_Open (Bk);
    begin
+      --  The reader's keys, in either mode.
+      if E.Ctrl and then E.Letter = 'r' then
+         Set_Reading (not Reading);
+         return;
+      elsif E.Ctrl and then E.Letter = 't' and then Book_Open then
+         Show_Contents := not Show_Contents;
+         Show_Files := True;
+         In_Files := True;
+         return;
+      elsif E.Ctrl and then E.Letter = 'd' and then Book_Open then
+         Mark_Here;
+         return;
+      elsif E.Ctrl and then E.Pressed in Page_Up | Page_Down and then Book_Open then
+         Step_Chapter (Forward => E.Pressed = Page_Down);
+         return;
+      elsif Reading and then E.Pressed = Tab then
+         --  Tab goes between the page and the side panel.
+         In_Files := not In_Files;
+         Show_Files := True;
+         return;
+      end if;
+      if In_Files and then Show_Contents and then Book_Open and then not E.Ctrl and then not E.Alt then
+         case E.Pressed is
+            when Up        => Scriptor.Books.Move (Bk, -1);
+            when Down      => Scriptor.Books.Move (Bk, 1);
+            when Page_Up   => Scriptor.Books.Move (Bk, -10);
+            when Page_Down => Scriptor.Books.Move (Bk, 10);
+            when Home      => Scriptor.Books.Move (Bk, Integer'First / 2);
+            when End_Key   => Scriptor.Books.Move (Bk, Integer'Last / 2);
+            when Enter | Right =>
+               if Bk.Cursor > 0 then
+                  Choose_Contents (Bk.Cursor);
+               end if;
+            when Tab | Escape => In_Files := False;
+            when others => null;
+         end case;
+         return;
+      end if;
+      if Reading and then not In_Files and then not E.Ctrl and then not E.Alt then
+         case E.Pressed is
+            when Right | Down | Page_Down | Enter => Turn (Forward => True);
+            when Left | Up | Page_Up | Backspace  => Turn (Forward => False);
+            when Home =>
+               Reading_Sheet := 0;
+               Keep_Place;
+            when End_Key =>
+               Reading_Sheet := Sheet_Count - 1;
+               Keep_Place;
+            when Escape => Set_Reading (False);
+            when others => null;
+         end case;
+         return;
+      end if;
       if E.Alt and then E.Letter = 'f' then
          Open_Menu (File_Button);
       elsif E.Ctrl and then E.Letter = 'o' then
@@ -2253,6 +2524,7 @@ procedure Scriptor.Main is
       end if;
       case E.Kind is
          when Close =>
+            Keep_Place;
             Leave := True;   --  the window manager's close: the user chose it
          when Pointer_Moved =>
             Pointer_Event (E);
@@ -2268,7 +2540,15 @@ procedure Scriptor.Main is
                end if;
             end if;
          when Wheel =>
-            if Files_Area.Width > 0 and then Contains (Files_Area, Pointer_X, Pointer_Y) then
+            if Files_Area.Width > 0 and then Contains (Files_Area, Pointer_X, Pointer_Y)
+              and then Show_Contents and then Scriptor.Books.Is_Open (Bk)
+            then
+               Bk.Top := Natural'Max (1, Bk.Top - Integer (E.Up_By * 3.0));
+            elsif Reading and then Desk_Area.Width > 0 and then Contains (Desk_Area, Pointer_X, Pointer_Y) then
+               if E.Up_By /= 0.0 then
+                  Turn (Forward => E.Up_By < 0.0);
+               end if;
+            elsif Files_Area.Width > 0 and then Contains (Files_Area, Pointer_X, Pointer_Y) then
                Files.Top := Natural'Max (1, Files.Top - Integer (E.Up_By * 3.0));
                Files.Cursor := Natural'Min (Natural'Max (Files.Cursor, Files.Top), Files.Rows.Last_Index);
             elsif Desk_Area.Width > 0 and then Contains (Desk_Area, Pointer_X, Pointer_Y) then
@@ -2279,7 +2559,11 @@ procedure Scriptor.Main is
                  (1, Positive'Min (Line_Count (B), Top_Line - Integer (E.Up_By * 3.0)));
             end if;
          when Typed =>
-            if Editing then
+            if Reading then
+               if To_String (E.Text) = " " and then not In_Files then
+                  Turn (Forward => True);
+               end if;
+            elsif Editing then
                Insert (B, To_String (E.Text));
                Edited;
             end if;
@@ -2459,6 +2743,31 @@ begin
    end if;
 
    if Ada.Directories.Exists (Named)
+     and then Ada.Directories."=" (Ada.Directories.Kind (Named), Ada.Directories.Directory)
+     and then Scriptor.Books.Root_Of (Named) = Ada.Directories.Full_Name (Named)
+   then
+      --  A book: read from where the reader left it, else its first chapter.
+      declare
+         Root  : constant String := Ada.Directories.Full_Name (Named);
+         Where : Unbounded_String;
+         Sheet : Natural;
+      begin
+         Scriptor.Books.Open (Bk, Root);
+         Show_Contents := True;
+         Show_Files := True;
+         Lector.Tree.Load (Files, Root);
+         Scriptor.Books.Recall (Bk, Where, Sheet);
+         if Length (Where) > 0 then
+            Open_Document (To_String (Where));
+            Want_Sheet := Sheet;
+            Reading_Sheet := Sheet;
+         elsif Scriptor.Books.Opening_Chapter (Bk) > 0 then
+            Open_Document (To_String (Bk.Entries (Scriptor.Books.Opening_Chapter (Bk)).Path));
+         end if;
+         Reading := Length (Path) > 0;
+         Follow := False;
+      end;
+   elsif Ada.Directories.Exists (Named)
      and then Ada.Directories."=" (Ada.Directories.Kind (Named), Ada.Directories.Directory)
    then
       Lector.Tree.Load (Files, Named);
